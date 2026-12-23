@@ -1,5 +1,6 @@
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -15,14 +16,7 @@ from finanllm.bootstrap import (
 )
 from finanllm.config import Settings
 
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch):
-    import os
-
-    for key in list(os.environ):
-        if key.startswith("FINANLLM_"):
-            monkeypatch.delenv(key)
+SAMPLE_CSV = Path(__file__).resolve().parents[2] / "data/sample/transactions_sample.csv"
 
 
 def test_env_selects_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -37,7 +31,7 @@ def test_default_llm_is_fake_and_source_is_csv() -> None:
 
 
 def test_default_context_loads_sample_csv(tmp_path) -> None:
-    ctx = build_context(Settings(cache_path=tmp_path / "cache.json"))
+    ctx = build_context(Settings(csv_path=SAMPLE_CSV, cache_path=tmp_path / "cache.json"))
     report = load_initial_data(ctx)
     assert report is not None
     assert report.added == 5000
@@ -62,10 +56,9 @@ def test_simulated_stream_fills_repository(tmp_path) -> None:
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline and not ctx.repository.all():
             time.sleep(0.02)
-        # Batches of 10 are flushed on stop at the latest.
+        assert ctx.repository.all(), "stream did not fill the repository within 2 s"
     finally:
         ctx.stop_event.set()
         thread.join(timeout=5)
     assert not thread.is_alive()
-    assert len(ctx.repository.all()) > 0
     assert isinstance(ctx.stop_event, threading.Event)

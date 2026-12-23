@@ -17,7 +17,7 @@ from finanllm.adapters.sources.kafka_stream import KafkaStream
 from finanllm.adapters.sources.mcp_source import McpSource
 from finanllm.adapters.sources.ofx_source import OfxSource
 from finanllm.adapters.sources.simulated_stream import SimulatedStream
-from finanllm.config import Settings
+from finanllm.config import STREAM_SOURCES, Settings
 from finanllm.errors import SourceError
 from finanllm.ports import LLMClient, TransactionRepository, TransactionSource, TransactionStream
 from finanllm.services import IngestionService, IngestReport, InsightsService
@@ -75,7 +75,7 @@ def build_source(settings: Settings) -> TransactionSource | TransactionStream:
 
 
 def _is_stream(settings: Settings) -> bool:
-    return settings.source in ("simulated", "kafka")
+    return settings.source in STREAM_SOURCES
 
 
 def build_context(settings: Settings | None = None) -> AppContext:

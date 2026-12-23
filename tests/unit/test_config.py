@@ -6,14 +6,6 @@ from finanllm.config import Settings
 from finanllm.errors import SourceError
 
 
-@pytest.fixture(autouse=True)
-def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path):
-    monkeypatch.chdir(tmp_path)  # no stray .env
-    for key in list(__import__("os").environ):
-        if key.startswith("FINANLLM_"):
-            monkeypatch.delenv(key)
-
-
 def test_defaults() -> None:
     s = Settings()
     assert s.source == "csv"
@@ -55,3 +47,12 @@ def test_llm_model_none_uses_adapter_default_and_override_is_forwarded() -> None
     custom = build_llm(Settings(llm_provider="ollama", llm_model="qwen3"))
     assert default._model == "llama3.1"  # type: ignore[attr-defined]
     assert custom._model == "qwen3"  # type: ignore[attr-defined]
+
+
+def test_empty_env_values_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINANLLM_LLM_MODEL", "")
+    monkeypatch.setenv("FINANLLM_DATABRICKS_HOST", "")
+    settings = Settings(llm_provider="ollama")
+    assert settings.llm_model is None
+    assert settings.databricks_host is None
+    assert build_llm(settings)._model == "llama3.1"  # type: ignore[attr-defined]

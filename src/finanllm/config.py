@@ -6,9 +6,14 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Sources that deliver an unbounded stream instead of a bounded batch.
+STREAM_SOURCES = frozenset({"simulated", "kafka"})
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="FINANLLM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="FINANLLM_", env_file=".env", env_ignore_empty=True, extra="ignore"
+    )
 
     source: Literal["csv", "ofx", "databricks", "mcp", "simulated", "kafka"] = "csv"
     csv_path: Path = Path("data/sample/transactions_sample.csv")
