@@ -1,0 +1,62 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from pydantic import ValidationError
+
+from finanllm.domain import Category, Transaction, make_transaction_id
+
+
+def _tx(amount: str = "-10.00", description: str = "Mercado X") -> Transaction:
+    return Transaction(
+        id="a", date=date(2024, 4, 12), amount=Decimal(amount), description=description
+    )
+
+
+def test_blank_description_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _tx(description="  ")
+
+
+def test_description_is_stripped() -> None:
+    assert _tx(description="  Pix  ").description == "Pix"
+
+
+def test_month_and_direction_properties() -> None:
+    tx = _tx("-10.00")
+    assert tx.month == "2024-04"
+    assert tx.is_expense and not tx.is_income
+    assert _tx("5").is_income
+
+
+def test_amount_is_coerced_to_decimal_without_quantizing() -> None:
+    tx = Transaction(id="a", date=date(2024, 1, 1), amount=-3, description="x")  # type: ignore[arg-type]
+    assert tx.amount == Decimal(-3)
+    assert isinstance(tx.amount, Decimal)
+
+
+def test_confidence_must_be_between_zero_and_one() -> None:
+    with pytest.raises(ValidationError):
+        Transaction(
+            id="a", date=date(2024, 1, 1), amount=Decimal(1), description="x", confidence=1.5
+        )
+
+
+def test_with_category_returns_new_instance() -> None:
+    tx = _tx()
+    out = tx.with_category(Category.MERCADO, 0.9)
+    assert out.category is Category.MERCADO and out.confidence == 0.9
+    assert tx.category is None
+
+
+def test_transaction_is_frozen() -> None:
+    with pytest.raises(ValidationError):
+        _tx().description = "other"  # type: ignore[misc]
+
+
+def test_make_transaction_id_is_stable_and_16_chars() -> None:
+    a = make_transaction_id(date(2024, 4, 12), Decimal("-1467.52"), "IOF")
+    b = make_transaction_id(date(2024, 4, 12), Decimal("-1467.52"), " IOF ")
+    assert a == b
+    assert len(a) == 16
+    assert a != make_transaction_id(date(2024, 4, 13), Decimal("-1467.52"), "IOF")
