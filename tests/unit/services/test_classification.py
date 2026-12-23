@@ -101,8 +101,8 @@ def test_llm_error_retries_then_uncategorized():
 
 
 def test_arbitrary_exception_degrades():
-    out = ClassificationService(BrokenLLM(exc=TimeoutError("slow")), max_retries=0)
-    assert out.classify_descriptions(["a"])[0].category is Category.UNCATEGORIZED
+    svc = ClassificationService(BrokenLLM(exc=TimeoutError("slow")), max_retries=0)
+    assert svc.classify_descriptions(["a"])[0].category is Category.UNCATEGORIZED
 
 
 def test_wrong_length_result():
@@ -153,3 +153,54 @@ def test_llm_exposed_and_default_categories():
     spy = SpyLLM()
     assert ClassificationService(spy).llm is spy
     assert Category.UNCATEGORIZED not in classifiable_categories()
+
+
+def test_garbage_results_degrade():
+    for bad in (None, ["x"], (p for p in [])):
+        out = ClassificationService(BrokenLLM(result=bad)).classify_descriptions(["a"])
+        assert (out[0].category, out[0].confidence) == (Category.UNCATEGORIZED, 0.0)
+
+
+class FlakyLLM:
+    name = "flaky"
+
+    def __init__(self):
+        self.count = 0
+
+    def classify(self, descriptions, categories):
+        self.count += 1
+        if self.count == 1:
+            raise LLMError("once")
+        return FakeLLM().classify(descriptions, categories)
+
+
+def test_fails_once_then_succeeds():
+    llm = FlakyLLM()
+    out = ClassificationService(llm).classify_descriptions(["Padaria"])
+    assert llm.count == 2 and out[0].category is Category.ALIMENTACAO
+
+
+def test_all_categorized_makes_no_calls():
+    spy = SpyLLM()
+    txs = [_tx("a", Category.SAUDE)]
+    assert ClassificationService(spy).classify_transactions(txs) == txs
+    assert spy.calls == []
+
+
+def test_cache_save_failure_is_not_fatal(tmp_path, caplog):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    svc = ClassificationService(SpyLLM(), PredictionCache(blocker / "c.json"))
+    with caplog.at_level(logging.WARNING):
+        out = svc.classify_descriptions(["Padaria"])
+    assert out[0].category is Category.ALIMENTACAO
+    assert "Could not save" in caplog.text
+
+
+def test_cached_disallowed_category_is_a_miss():
+    cache = PredictionCache(None)
+    cache.put("padaria", Prediction(category=Category.MERCADO, confidence=0.9))
+    spy = SpyLLM()
+    svc = ClassificationService(spy, cache, categories=[Category.ALIMENTACAO])
+    assert svc.classify_descriptions(["Padaria"])[0].category is Category.ALIMENTACAO
+    assert len(spy.calls) == 1

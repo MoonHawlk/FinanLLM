@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -53,9 +54,14 @@ class PredictionCache:
     def save(self) -> None:
         if self._path is None:
             return
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         payload = {key: p.model_dump(mode="json") for key, p in self._items.items()}
-        self._path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp = self._path.with_name(self._path.name + ".tmp")
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self._path)
+        except OSError as exc:
+            logger.warning("Could not save prediction cache %s: %s", self._path, exc)
 
 
 class ClassificationService:
@@ -84,7 +90,7 @@ class ClassificationService:
         missing: list[str] = []
         for key in representative:
             cached = self._cache.get(key)
-            if cached is not None:
+            if cached is not None and cached.category in self._allowed:
                 results[key] = cached
             else:
                 missing.append(key)
@@ -110,16 +116,19 @@ class ClassificationService:
         for attempt in range(self._max_retries + 1):
             try:
                 predictions = self.llm.classify(texts, self._categories)
-            except Exception as exc:  # any provider failure must degrade safely
-                reason = f"LLM call failed: {exc}"
-            else:
                 reason = self._validate(predictions, len(texts))
                 if not reason:
                     return list(predictions), ""
+            except Exception as exc:  # any provider failure must degrade safely
+                reason = f"LLM call failed: {exc}"
             logger.warning("Classification attempt %d failed: %s", attempt + 1, reason)
         return None, reason
 
-    def _validate(self, predictions: Sequence[Prediction], expected: int) -> str:
+    def _validate(self, predictions: object, expected: int) -> str:
+        if not isinstance(predictions, list | tuple):
+            return f"LLM returned {type(predictions).__name__}, expected a list"
+        if not all(isinstance(p, Prediction) for p in predictions):
+            return "LLM returned non-Prediction elements"
         if len(predictions) != expected:
             return f"LLM returned {len(predictions)} predictions for {expected} inputs"
         for p in predictions:
