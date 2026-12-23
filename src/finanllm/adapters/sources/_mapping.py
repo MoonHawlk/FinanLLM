@@ -22,12 +22,13 @@ class CsvColumns:
 
 def parse_amount(value: Any, decimal: str = ".") -> Decimal:
     """Accept Decimal/int/float natively or text; with decimal="," strip '.' thousands."""
-    if isinstance(value, Decimal):
-        return value
     if isinstance(value, bool):
         raise ValueError(f"invalid amount: {value!r}")
-    if isinstance(value, int | float):
-        return Decimal(str(value))
+    if isinstance(value, Decimal | int | float):
+        result = value if isinstance(value, Decimal) else Decimal(str(value))
+        if not result.is_finite():
+            raise ValueError(f"invalid amount: {value!r}")
+        return result
     text = str(value).strip()
     if decimal == ",":
         text = text.replace(".", "").replace(",", ".")
@@ -55,13 +56,20 @@ def parse_date(value: Any) -> datetime.date:
     raise ValueError(f"invalid date: {value!r}")
 
 
+def _required(row: Mapping[str, Any], key: str) -> Any:
+    try:
+        return row[key]
+    except KeyError:
+        raise ValueError(f"missing column {key!r}") from None
+
+
 def row_to_transaction(
     row: Mapping[str, Any], columns: CsvColumns, source: str, decimal: str = "."
 ) -> Transaction:
     """Build a Transaction from a row; raises ValueError (incl. pydantic) if invalid."""
-    date = parse_date(row[columns.date])
-    amount = parse_amount(row[columns.amount], decimal)
-    description = str(row[columns.description] or "").strip()
+    date = parse_date(_required(row, columns.date))
+    amount = parse_amount(_required(row, columns.amount), decimal)
+    description = str(_required(row, columns.description) or "").strip()
     raw_id = row.get(columns.id) if columns.id else None
     tx_id = str(raw_id).strip() if raw_id is not None and str(raw_id).strip() else None
     raw_category = row.get(columns.category) if columns.category else None
