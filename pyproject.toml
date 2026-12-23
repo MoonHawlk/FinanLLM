@@ -61,6 +61,11 @@ warn_unused_configs = true
 module = ["finanllm.domain.*", "finanllm.ports.*", "finanllm.services.*"]
 strict = true
 
+[[tool.mypy.overrides]]
+module = ["ofxparse"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=finanllm --cov-report=term-missing"
+filterwarnings = ["ignore:Call to deprecated method:DeprecationWarning:ofxparse"]
