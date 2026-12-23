@@ -1,0 +1,141 @@
+"""Classification service: dedupe, cache, batch, bounded retries, safe degradation."""
+
+import json
+import logging
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from finanllm.domain import Category, Transaction, classifiable_categories
+from finanllm.ports.llm import LLMClient, Prediction
+
+logger = logging.getLogger(__name__)
+
+_DATE = re.compile(r"\d{2}/\d{2}")
+_TIME = re.compile(r"\d{2}:\d{2}")
+_LONG_DIGITS = re.compile(r"\d{4,}")
+_SPACES = re.compile(r"\s+")
+
+
+def normalize_description(text: str) -> str:
+    """Canonical form used for cache keys and dedupe (accents are kept)."""
+    text = text.casefold()
+    for pattern in (_DATE, _TIME, _LONG_DIGITS):
+        text = pattern.sub(" ", text)
+    return _SPACES.sub(" ", text).strip()
+
+
+class PredictionCache:
+    """Normalized description -> Prediction, optionally persisted as JSON."""
+
+    def __init__(self, path: Path | None) -> None:
+        self._path = path
+        self._items: dict[str, Prediction] = {}
+        if path is not None and path.exists():
+            self._load(path)
+
+    def _load(self, path: Path) -> None:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            self._items = {key: Prediction.model_validate(value) for key, value in raw.items()}
+        except (OSError, ValueError, AttributeError, ValidationError) as exc:
+            logger.warning("Ignoring unreadable prediction cache %s: %s", path, exc)
+            self._items = {}
+
+    def get(self, key: str) -> Prediction | None:
+        return self._items.get(key)
+
+    def put(self, key: str, prediction: Prediction) -> None:
+        self._items[key] = prediction
+
+    def save(self) -> None:
+        if self._path is None:
+            return
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {key: p.model_dump(mode="json") for key, p in self._items.items()}
+        self._path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+class ClassificationService:
+    def __init__(
+        self,
+        llm: LLMClient,
+        cache: PredictionCache | None = None,
+        categories: Sequence[Category] | None = None,
+        batch_size: int = 20,
+        max_retries: int = 1,
+    ) -> None:
+        self.llm = llm
+        self._cache = cache if cache is not None else PredictionCache(None)
+        self._categories = list(categories) if categories is not None else classifiable_categories()
+        self._allowed = {*self._categories, Category.UNCATEGORIZED}
+        self._batch_size = max(1, batch_size)
+        self._max_retries = max(0, max_retries)
+
+    def classify_descriptions(self, descriptions: Sequence[str]) -> list[Prediction]:
+        keys = [normalize_description(d) for d in descriptions]
+        representative: dict[str, str] = {}
+        for key, text in zip(keys, descriptions, strict=True):
+            representative.setdefault(key, text)
+
+        results: dict[str, Prediction] = {}
+        missing: list[str] = []
+        for key in representative:
+            cached = self._cache.get(key)
+            if cached is not None:
+                results[key] = cached
+            else:
+                missing.append(key)
+
+        for start in range(0, len(missing), self._batch_size):
+            batch_keys = missing[start : start + self._batch_size]
+            texts = [representative[k] for k in batch_keys]
+            predictions, reason = self._call_with_retries(texts)
+            for i, key in enumerate(batch_keys):
+                if predictions is None:
+                    results[key] = Prediction(
+                        category=Category.UNCATEGORIZED, confidence=0.0, rationale=reason
+                    )
+                else:
+                    results[key] = predictions[i]
+                    self._cache.put(key, predictions[i])
+
+        self._cache.save()
+        return [results[key] for key in keys]
+
+    def _call_with_retries(self, texts: list[str]) -> tuple[list[Prediction] | None, str]:
+        reason = ""
+        for attempt in range(self._max_retries + 1):
+            try:
+                predictions = self.llm.classify(texts, self._categories)
+            except Exception as exc:  # any provider failure must degrade safely
+                reason = f"LLM call failed: {exc}"
+            else:
+                reason = self._validate(predictions, len(texts))
+                if not reason:
+                    return list(predictions), ""
+            logger.warning("Classification attempt %d failed: %s", attempt + 1, reason)
+        return None, reason
+
+    def _validate(self, predictions: Sequence[Prediction], expected: int) -> str:
+        if len(predictions) != expected:
+            return f"LLM returned {len(predictions)} predictions for {expected} inputs"
+        for p in predictions:
+            if p.category not in self._allowed:
+                return f"LLM returned category outside the allowed set: {p.category}"
+        return ""
+
+    def classify_transactions(self, txs: Sequence[Transaction]) -> list[Transaction]:
+        pending = [tx for tx in txs if tx.category is None]
+        if not pending:
+            return list(txs)
+        predictions = self.classify_descriptions([tx.description for tx in pending])
+        by_id = {tx.id: p for tx, p in zip(pending, predictions, strict=True)}
+        return [
+            tx
+            if tx.category is not None
+            else tx.with_category(by_id[tx.id].category, by_id[tx.id].confidence)
+            for tx in txs
+        ]

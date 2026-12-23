@@ -1,0 +1,155 @@
+import datetime
+import json
+import logging
+from decimal import Decimal
+
+from finanllm.adapters.llm.fake import FakeLLM
+from finanllm.domain import Category, Transaction, classifiable_categories, make_transaction_id
+from finanllm.errors import LLMError
+from finanllm.ports.llm import Prediction
+from finanllm.services.classification import (
+    ClassificationService,
+    PredictionCache,
+    normalize_description,
+)
+
+
+class SpyLLM:
+    name = "spy"
+
+    def __init__(self, inner=None):
+        self.inner = inner or FakeLLM()
+        self.calls: list[list[str]] = []
+
+    def classify(self, descriptions, categories):
+        self.calls.append(list(descriptions))
+        return self.inner.classify(descriptions, categories)
+
+
+class BrokenLLM:
+    name = "broken"
+
+    def __init__(self, exc=None, result=None):
+        self.exc, self.result, self.count = exc, result, 0
+
+    def classify(self, descriptions, categories):
+        self.count += 1
+        if self.exc:
+            raise self.exc
+        return self.result
+
+
+def _tx(desc, category=None):
+    d = datetime.date(2026, 1, 1)
+    amt = Decimal("-10")
+    return Transaction(
+        id=make_transaction_id(d, amt, desc),
+        date=d,
+        amount=amt,
+        description=desc,
+        category=category,
+    )
+
+
+def test_normalize():
+    assert (
+        normalize_description("Pix - Recebido - 02/08 23:06 86754897461584 EMPRESA")
+        == "pix - recebido - empresa"
+    )
+
+
+def test_dedupe_by_normalized_key():
+    spy = SpyLLM()
+    out = ClassificationService(spy).classify_descriptions(
+        ["Mercado X 02/08 10:00", "Mercado X 03/08 11:30"]
+    )
+    assert len(spy.calls) == 1 and len(spy.calls[0]) == 1
+    assert [p.category for p in out] == [Category.MERCADO] * 2
+
+
+def test_cache_persists_across_instances(tmp_path):
+    path = tmp_path / "sub" / "cache.json"
+    ClassificationService(SpyLLM(), PredictionCache(path)).classify_descriptions(["Padaria"])
+    assert "Padaria".casefold() in json.loads(path.read_text(encoding="utf-8"))
+    spy = SpyLLM()
+    out = ClassificationService(spy, PredictionCache(path)).classify_descriptions(["Padaria"])
+    assert spy.calls == []
+    assert out[0].category is Category.ALIMENTACAO
+
+
+def test_cache_writes_unicode_unescaped(tmp_path):
+    path = tmp_path / "c.json"
+    ClassificationService(SpyLLM(), PredictionCache(path)).classify_descriptions(["Farmácia"])
+    assert "farmácia" in path.read_text(encoding="utf-8")
+
+
+def test_corrupt_cache_is_empty_and_warns(tmp_path, caplog):
+    path = tmp_path / "c.json"
+    path.write_text("{not json", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        cache = PredictionCache(path)
+    assert cache.get("x") is None
+    assert "unreadable" in caplog.text
+
+
+def test_llm_error_retries_then_uncategorized():
+    llm = BrokenLLM(exc=LLMError("down"))
+    out = ClassificationService(llm).classify_descriptions(["a", "b"])
+    assert llm.count == 2
+    assert all(p.category is Category.UNCATEGORIZED and p.confidence == 0.0 for p in out)
+    assert "down" in out[0].rationale
+
+
+def test_arbitrary_exception_degrades():
+    out = ClassificationService(BrokenLLM(exc=TimeoutError("slow")), max_retries=0)
+    assert out.classify_descriptions(["a"])[0].category is Category.UNCATEGORIZED
+
+
+def test_wrong_length_result():
+    llm = BrokenLLM(result=[Prediction(category=Category.MERCADO, confidence=0.9)])
+    out = ClassificationService(llm).classify_descriptions(["a", "b"])
+    assert [p.category for p in out] == [Category.UNCATEGORIZED] * 2
+
+
+def test_category_outside_allowed_set():
+    llm = BrokenLLM(result=[Prediction(category=Category.MERCADO, confidence=0.9)])
+    svc = ClassificationService(llm, categories=[Category.SAUDE])
+    assert svc.classify_descriptions(["a"])[0].category is Category.UNCATEGORIZED
+
+
+def test_uncategorized_from_llm_accepted():
+    llm = BrokenLLM(result=[Prediction(category=Category.UNCATEGORIZED, confidence=0.3)])
+    out = ClassificationService(llm).classify_descriptions(["a"])
+    assert llm.count == 1 and out[0].confidence == 0.3
+
+
+def test_failures_are_not_cached(tmp_path):
+    cache = PredictionCache(tmp_path / "c.json")
+    ClassificationService(BrokenLLM(exc=LLMError("x")), cache, max_retries=0).classify_descriptions(
+        ["a"]
+    )
+    assert cache.get("a") is None
+
+
+def test_batching():
+    spy = SpyLLM()
+    ClassificationService(spy, batch_size=2).classify_descriptions(["a", "b", "c"])
+    assert [len(c) for c in spy.calls] == [2, 1]
+
+
+def test_classify_transactions_preserves_order_and_existing():
+    spy = SpyLLM()
+    keep = _tx("Mercado", Category.SAUDE)
+    txs = [_tx("Padaria"), keep, _tx("Posto Shell")]
+    out = ClassificationService(spy).classify_transactions(txs)
+    assert [t.id for t in out] == [t.id for t in txs]
+    assert out[1] is keep
+    assert [t.category for t in out] == [Category.ALIMENTACAO, Category.SAUDE, Category.COMBUSTIVEL]
+    assert out[0].confidence == 0.9
+    assert spy.calls == [["Padaria", "Posto Shell"]]
+
+
+def test_llm_exposed_and_default_categories():
+    spy = SpyLLM()
+    assert ClassificationService(spy).llm is spy
+    assert Category.UNCATEGORIZED not in classifiable_categories()
