@@ -12,13 +12,18 @@ class InMemoryRepository:
         self._lock = threading.Lock()
 
     def add_many(self, txs: Iterable[Transaction]) -> int:
+        items = list(txs)
         added = 0
         with self._lock:
-            for tx in txs:
+            for tx in items:
                 if tx.id not in self._items:
                     self._items[tx.id] = tx
                     added += 1
         return added
+
+    def contains(self, tx_id: str) -> bool:
+        with self._lock:
+            return tx_id in self._items
 
     def all(self) -> list[Transaction]:
         with self._lock:

@@ -38,3 +38,10 @@ def test_clear_empties_repository() -> None:
     repo.add_many([_tx("a", 1)])
     repo.clear()
     assert repo.all() == []
+
+
+def test_contains_reports_known_ids() -> None:
+    repo = InMemoryRepository()
+    repo.add_many([_tx("a", 1)])
+    assert repo.contains("a")
+    assert not repo.contains("z")

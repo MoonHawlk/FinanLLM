@@ -3,6 +3,8 @@ from collections.abc import Iterator, Sequence
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from finanllm.adapters.repository.memory import InMemoryRepository
 from finanllm.domain import Category, Transaction
 from finanllm.services import IngestionService, IngestReport
@@ -94,3 +96,61 @@ def test_consume_stops_on_event_and_flushes_remainder() -> None:
     repo = InMemoryRepository()
     IngestionService(repo).consume_stream(_EndlessStream(), threading.Event(), batch_size=3)
     assert len(repo.all()) == 7
+
+
+class _CountingClassifier(_StubClassifier):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def classify_transactions(self, txs: Sequence[Transaction]) -> list[Transaction]:
+        self.calls += 1
+        return super().classify_transactions(txs)
+
+
+class _FailingClassifier:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def classify_transactions(self, txs: Sequence[Transaction]) -> list[Transaction]:
+        self.calls += 1
+        raise RuntimeError("boom")
+
+
+class _IgnoresStopStream:
+    name = "ignores-stop"
+
+    def subscribe(self, stop: threading.Event) -> Iterator[Transaction]:
+        for i in range(100):
+            if i == 4:
+                stop.set()
+            yield _tx(f"i{i}")
+
+
+def test_reingest_does_not_reclassify_duplicates() -> None:
+    repo = InMemoryRepository()
+    classifier = _CountingClassifier()
+    service = IngestionService(repo, classifier)
+    items = [_tx("a"), _tx("b"), _tx("a")]
+    first = service.ingest_items(items)
+    assert first == IngestReport(read=3, added=2, classified=2)
+    second = service.ingest_items(items)
+    assert second == IngestReport(read=3, added=0, classified=0)
+    assert classifier.seen == ["a", "b"]
+    assert classifier.calls == 1
+
+
+def test_stream_error_propagates_once_without_retry() -> None:
+    repo = InMemoryRepository()
+    classifier = _FailingClassifier()
+    stream = _FiniteStream([_tx(f"t{i}") for i in range(5)])
+    service = IngestionService(repo, classifier)
+    with pytest.raises(RuntimeError, match="boom"):
+        service.consume_stream(stream, threading.Event(), batch_size=2)
+    assert classifier.calls == 1
+
+
+def test_consume_breaks_when_stream_ignores_stop() -> None:
+    repo = InMemoryRepository()
+    IngestionService(repo).consume_stream(_IgnoresStopStream(), threading.Event(), batch_size=3)
+    assert len(repo.all()) == 5
