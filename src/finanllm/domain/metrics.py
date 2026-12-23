@@ -77,6 +77,8 @@ def group_small_into_other(
 
 
 def top_n(txs: Sequence[Transaction], n: int = 5, kind: Kind = "expense") -> list[Transaction]:
+    if n < 0:
+        raise ValueError("n must be >= 0")
     return sorted(_of_kind(txs, kind), key=lambda t: abs(t.amount), reverse=True)[:n]
 
 

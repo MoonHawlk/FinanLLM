@@ -60,3 +60,13 @@ def test_make_transaction_id_is_stable_and_16_chars() -> None:
     assert a == b
     assert len(a) == 16
     assert a != make_transaction_id(date(2024, 4, 13), Decimal("-1467.52"), "IOF")
+
+
+def test_with_category_validates_confidence() -> None:
+    with pytest.raises(ValidationError):
+        _tx().with_category(Category.MERCADO, 1.5)
+
+
+def test_with_category_rejects_unknown_category() -> None:
+    with pytest.raises(ValidationError):
+        _tx().with_category("Lazer", 0.5)  # type: ignore[arg-type]

@@ -48,4 +48,5 @@ class Transaction(BaseModel):
         return self.date.strftime("%Y-%m")
 
     def with_category(self, category: Category, confidence: float | None) -> Self:
-        return self.model_copy(update={"category": category, "confidence": confidence})
+        data = {**self.model_dump(), "category": category, "confidence": confidence}
+        return type(self).model_validate(data)

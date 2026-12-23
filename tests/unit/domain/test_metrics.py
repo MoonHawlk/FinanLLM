@@ -1,6 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from finanllm.domain import (
     Category,
     Transaction,
@@ -126,3 +128,8 @@ def test_month_over_month_absent_month_uses_zero_values() -> None:
     assert d.income_pct == -100.0
     assert d.expenses_pct == -100.0
     assert d.balance_diff == Decimal(0)
+
+
+def test_top_n_negative_raises() -> None:
+    with pytest.raises(ValueError, match="n must be"):
+        top_n(BASIC, n=-1)
