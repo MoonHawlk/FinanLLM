@@ -1,6 +1,7 @@
 """Behaviour every TransactionSource must honour. Later tasks append their factories."""
 
 import datetime
+import sys
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 
 from finanllm.adapters.sources.csv_source import CsvSource
 from finanllm.adapters.sources.databricks_source import DatabricksSource
+from finanllm.adapters.sources.mcp_source import McpSource
 from finanllm.adapters.sources.ofx_source import OfxSource
 from finanllm.adapters.sources.simulated_stream import SimulatedStream
 from finanllm.domain import Transaction
@@ -52,6 +54,10 @@ SOURCE_FACTORIES: list[tuple[str, Callable[[], TransactionSource]]] = [
     ("ofx", lambda: OfxSource(FIXTURES / "sample.ofx")),
     ("databricks", lambda: DatabricksSource("select 1", connection_factory=_FakeConnection)),
     ("simulated", lambda: SimulatedStream(limit=3)),
+    (
+        "mcp",
+        lambda: McpSource(command=sys.executable, args=[str(FIXTURES / "mcp_fixture_server.py")]),
+    ),
 ]
 
 
