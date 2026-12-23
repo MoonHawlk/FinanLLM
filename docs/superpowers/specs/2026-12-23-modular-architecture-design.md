@@ -254,3 +254,18 @@ Recorded in ADR 0001 in plain language:
 ## 11. Left to the implementer
 
 Internal function names, exact Dash table component (`dash_table` vs `dash-ag-grid`), fine grid layout, on-disk cache format, `FakeLLM` keywords, fixture MCP server details.
+
+## 12. Addendum (2026-12-23, author's request): security and open-source-first
+
+The author added two requirements during execution:
+
+1. **Security — models only see what they need.**
+   - S1. Data minimization: the classifier sends only the transaction description to any LLM, after PII redaction (CPF/CNPJ, account/card numbers and long digit runs, e-mails, phone numbers). Amounts, dates, ids and other fields never leave the process. Redaction runs in `services` for every provider, and is on by default (`FINANLLM_REDACT_PII=true`).
+   - S2. Remote LLMs are opt-in: a provider that sends data to a third party (Claude) requires `FINANLLM_ALLOW_REMOTE_LLM=true`; otherwise bootstrap refuses to build it with a clear error.
+   - S3. MCP server is least-privilege: read-only tools by default; `ingest_csv` is disabled unless `FINANLLM_MCP_ALLOW_INGEST=true`, and then only reads files inside `FINANLLM_INGEST_DIR` (default `data/`; resolved paths outside it are rejected). Tool results are capped (max 500 rows).
+   - S4. API: binds to `127.0.0.1` by default; mutating routes (`POST /transactions`, `POST /classify`) require the `X-API-Key` header when `FINANLLM_API_KEY` is set.
+   - S5. Prompt-injection containment: descriptions are treated as data (delimited in the prompt, never as instructions); output is schema-constrained and validated, so an injected instruction can at most yield a wrong category.
+   - S6. Secrets only via env/`.env` (SecretStr), never logged; `SECURITY.md` documents the threat model.
+2. **Open-source models first.** Ollama (local, open-weight models such as Llama 3.1 / Qwen) is the recommended real provider and appears first in docs, CLI help and evaluation. Claude remains supported as an opt-in remote provider (S2). ADR 0007 records the decision.
+
+The operations manual (Task 17) must include a practical section: main functions, the adopted architecture, and the decisions taken (linking the ADRs).
