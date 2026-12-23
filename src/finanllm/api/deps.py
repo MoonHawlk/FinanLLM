@@ -1,8 +1,9 @@
 """Shared dependencies: the app context and the query-string -> TransactionFilter mapping."""
 
+import hmac
 from typing import Annotated
 
-from fastapi import HTTPException, Query, Request
+from fastapi import Header, HTTPException, Query, Request
 
 from finanllm.bootstrap import AppContext
 from finanllm.domain import Category, TransactionFilter, parse_category
@@ -14,6 +15,20 @@ _MONTH_DOC = "Month as YYYY-MM."
 def get_ctx(request: Request) -> AppContext:
     ctx: AppContext = request.app.state.ctx
     return ctx
+
+
+def require_api_key(request: Request, x_api_key: Annotated[str | None, Header()] = None) -> None:
+    """Guard for mutating routes: enforced only when `FINANLLM_API_KEY` is set (spec S4)."""
+    expected = get_ctx(request).settings.api_key
+    if expected is None:
+        return
+    given = (x_api_key or "").encode()
+    if not hmac.compare_digest(given, expected.get_secret_value().encode()):
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or invalid X-API-Key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
 
 
 def _parse_categories(values: list[str] | None) -> frozenset[Category] | None:

@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, FastAPI, Query
 
 import finanllm
-from finanllm.api.deps import filter_from_query, get_ctx
+from finanllm.api.deps import filter_from_query, get_ctx, require_api_key
 from finanllm.api.schemas import (
     CategoryAmountOut,
     ClassifyIn,
@@ -54,7 +54,7 @@ def list_transactions(
     return [TransactionOut.from_domain(tx) for tx in txs]
 
 
-@transactions.post("/transactions", status_code=201)
+@transactions.post("/transactions", status_code=201, dependencies=[Depends(require_api_key)])
 def push_transactions(
     ctx: Ctx, body: Annotated[list[TransactionIn], Body(max_length=1000)]
 ) -> IngestReportOut:
@@ -76,7 +76,7 @@ def monthly_trend(ctx: Ctx, f: Filter) -> list[MonthPointOut]:
     return [MonthPointOut.from_domain(p) for p in ctx.insights.view(f).monthly_trend]
 
 
-@classification.post("/classify")
+@classification.post("/classify", dependencies=[Depends(require_api_key)])
 def classify(ctx: Ctx, body: ClassifyIn) -> list[PredictionOut]:
     """Classify free-text descriptions with the configured LLM provider."""
     predictions = ctx.classification.classify_descriptions(body.descriptions)

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from finanllm.domain import Category, Transaction, classifiable_categories
 from finanllm.ports.llm import LLMClient, Prediction
+from finanllm.services.redaction import redact
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ class ClassificationService:
         categories: Sequence[Category] | None = None,
         batch_size: int = 20,
         max_retries: int = 1,
+        redact_pii: bool = True,
     ) -> None:
         self.llm = llm
         self._cache = cache if cache is not None else PredictionCache(None)
@@ -79,6 +81,7 @@ class ClassificationService:
         self._allowed = {*self._categories, Category.UNCATEGORIZED}
         self._batch_size = max(1, batch_size)
         self._max_retries = max(0, max_retries)
+        self._redact_pii = redact_pii
 
     def classify_descriptions(self, descriptions: Sequence[str]) -> list[Prediction]:
         keys = [normalize_description(d) for d in descriptions]
@@ -97,7 +100,10 @@ class ClassificationService:
 
         for start in range(0, len(missing), self._batch_size):
             batch_keys = missing[start : start + self._batch_size]
-            texts = [representative[k] for k in batch_keys]
+            texts = [
+                redact(representative[k]) if self._redact_pii else representative[k]
+                for k in batch_keys
+            ]
             predictions, reason = self._call_with_retries(texts)
             for i, key in enumerate(batch_keys):
                 if predictions is None:

@@ -128,28 +128,74 @@ def test_limit_out_of_range_is_a_tool_error(ctx: AppContext) -> None:
     assert "limit" in error_text(call(ctx, "list_transactions", {"limit": 0}))
 
 
-def test_ingest_csv_is_idempotent(ctx: AppContext) -> None:
+def _ingest_ctx(tmp_path: Path, **overrides: Any) -> AppContext:
+    params: dict[str, Any] = {
+        "csv_sep": ";",
+        "csv_decimal": ",",
+        "llm_provider": "fake",
+        "cache_path": tmp_path / "cache.json",
+        "mcp_allow_ingest": True,
+        "ingest_dir": CSV.parent,
+        **overrides,
+    }
+    return build_context(Settings(**params))
+
+
+def test_ingest_csv_is_idempotent(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, csv_path=CSV)
+    load_initial_data(ctx)
     first = structured(ctx, "ingest_csv", {"path": str(CSV)})
     assert first["read"] == 4
-    assert first["added"] == 0  # already loaded by the fixture
+    assert first["added"] == 0  # already loaded
     assert len(ctx.repository.all()) == 4
 
 
 def test_ingest_csv_into_empty_context(tmp_path: Path) -> None:
-    empty = build_context(
-        Settings(
-            csv_sep=";", csv_decimal=",", llm_provider="fake", cache_path=tmp_path / "cache.json"
-        )
-    )
+    empty = _ingest_ctx(tmp_path)
     report = structured(empty, "ingest_csv", {"path": str(CSV)})
     assert report["read"] == 4
     assert report["added"] == 4
     assert structured(empty, "get_summary")["count"] == 4
 
 
-def test_ingest_csv_missing_file_is_a_tool_error(ctx: AppContext, tmp_path: Path) -> None:
+def test_ingest_csv_relative_path_resolves_against_ingest_dir(tmp_path: Path) -> None:
+    empty = _ingest_ctx(tmp_path)
+    assert structured(empty, "ingest_csv", {"path": CSV.name})["added"] == 4
+
+
+def test_ingest_csv_missing_file_is_a_tool_error(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, ingest_dir=tmp_path)
     result = call(ctx, "ingest_csv", {"path": str(tmp_path / "missing.csv")})
     assert "missing.csv" in error_text(result)
+
+
+def test_ingest_csv_disabled_by_default(ctx: AppContext) -> None:
+    result = call(ctx, "ingest_csv", {"path": str(CSV)})
+    assert "FINANLLM_MCP_ALLOW_INGEST" in error_text(result)
+
+
+def test_ingest_csv_rejects_paths_outside_ingest_dir(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path)
+    for path in ("../outside.csv", str(tmp_path / "other.csv")):
+        assert "outside" in error_text(call(ctx, "ingest_csv", {"path": path})).lower()
+    assert ctx.repository.all() == [] or len(ctx.repository.all()) == 0
+
+
+def test_list_transactions_limit_is_capped_by_mcp_max_rows(tmp_path: Path) -> None:
+    ctx = _ingest_ctx(tmp_path, csv_path=CSV, mcp_max_rows=2)
+    load_initial_data(ctx)
+    assert len(structured(ctx, "list_transactions", {"limit": 1000})) == 2
+
+
+def test_list_transactions_huge_limit_default_cap(ctx: AppContext) -> None:
+    assert len(structured(ctx, "list_transactions", {"limit": 1000})) <= 500
+
+
+@pytest.mark.parametrize("description", ["", "   ", "x" * 501])
+def test_classify_transaction_rejects_bad_descriptions(ctx: AppContext, description: str) -> None:
+    assert "description" in error_text(
+        call(ctx, "classify_transaction", {"description": description})
+    )
 
 
 def test_server_name(ctx: AppContext) -> None:

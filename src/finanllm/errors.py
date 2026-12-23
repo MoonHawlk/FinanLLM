@@ -20,3 +20,7 @@ class SourceError(FinanLLMError):
 
 class LLMError(FinanLLMError):
     """An LLM provider call failed."""
+
+
+class ConfigError(FinanLLMError):
+    """Settings are valid individually but forbidden or incomplete together."""

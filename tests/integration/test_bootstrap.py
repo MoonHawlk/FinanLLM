@@ -62,3 +62,8 @@ def test_simulated_stream_fills_repository(tmp_path) -> None:
         thread.join(timeout=5)
     assert not thread.is_alive()
     assert isinstance(ctx.stop_event, threading.Event)
+
+
+def test_context_wires_redact_pii_flag() -> None:
+    assert build_context(Settings()).classification._redact_pii is True
+    assert build_context(Settings(redact_pii=False)).classification._redact_pii is False

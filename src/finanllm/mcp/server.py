@@ -16,6 +16,7 @@ __all__ = ["build_mcp_server", "run_stdio"]
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _MAX_LIMIT = 1000
+_MAX_DESCRIPTION = 500
 
 
 def _month(value: str | None, name: str) -> str | None:
@@ -79,7 +80,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         """List transactions newest first, optionally filtered by YYYY-MM range and category."""
         if not 1 <= limit <= _MAX_LIMIT:
             raise ToolError(f"limit must be between 1 and {_MAX_LIMIT}, got {limit}")
-        txs = ctx.insights.view(_filter(start_month, end_month, category)).transactions[:limit]
+        # `limit` is silently capped at FINANLLM_MCP_MAX_ROWS (spec S3).
+        capped = min(limit, ctx.settings.mcp_max_rows)
+        txs = ctx.insights.view(_filter(start_month, end_month, category)).transactions[:capped]
         return [
             {
                 "id": tx.id,
@@ -116,6 +119,10 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
     @server.tool()
     def classify_transaction(description: str) -> dict[str, Any]:
         """Classify one transaction description into a spending category."""
+        if not description.strip():
+            raise ToolError("description must not be empty")
+        if len(description) > _MAX_DESCRIPTION:
+            raise ToolError(f"description must be at most {_MAX_DESCRIPTION} characters")
         prediction = ctx.classification.classify_descriptions([description])[0]
         return {
             "category": prediction.category.value,
@@ -125,9 +132,17 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     def ingest_csv(path: str) -> dict[str, Any]:
-        """Load transactions from a CSV file on the server's disk; re-loading is idempotent."""
+        """Load a CSV from the server's ingest directory (if enabled); idempotent."""
+        settings = ctx.settings
+        if not settings.mcp_allow_ingest:
+            raise ToolError("ingest_csv is disabled; set FINANLLM_MCP_ALLOW_INGEST=true to enable")
+        root = settings.ingest_dir.resolve()
+        requested = Path(path)
+        target = (requested if requested.is_absolute() else root / requested).resolve()
+        if not target.is_relative_to(root):
+            raise ToolError(f"path is outside the allowed ingest directory ({settings.ingest_dir})")
         try:
-            report = ctx.ingestion.ingest(build_csv_source(ctx.settings, Path(path)))
+            report = ctx.ingestion.ingest(build_csv_source(settings, target))
         except SourceError as exc:
             raise ToolError(str(exc)) from exc
         return {"read": report.read, "added": report.added, "classified": report.classified}

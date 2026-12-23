@@ -1,9 +1,11 @@
+from pathlib import Path
+
 import pytest
 from pydantic import SecretStr
 
 from finanllm.bootstrap import build_llm, build_source
 from finanllm.config import Settings
-from finanllm.errors import SourceError
+from finanllm.errors import ConfigError, SourceError
 
 
 def test_defaults() -> None:
@@ -56,3 +58,26 @@ def test_empty_env_values_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.llm_model is None
     assert settings.databricks_host is None
     assert build_llm(settings)._model == "llama3.1"  # type: ignore[attr-defined]
+
+
+def test_security_defaults_are_restrictive() -> None:
+    s = Settings()
+    assert s.redact_pii is True
+    assert s.allow_remote_llm is False
+    assert s.mcp_allow_ingest is False
+    assert s.ingest_dir == Path("data")
+    assert s.api_key is None
+    assert s.api_host == "127.0.0.1"
+    assert s.mcp_max_rows == 500
+
+
+def test_api_key_is_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINANLLM_API_KEY", "topsecret")
+    s = Settings()
+    assert s.api_key is not None and s.api_key.get_secret_value() == "topsecret"
+    assert "topsecret" not in repr(s)
+
+
+def test_anthropic_requires_remote_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ConfigError, match="FINANLLM_ALLOW_REMOTE_LLM"):
+        build_llm(Settings(llm_provider="anthropic"))

@@ -163,3 +163,54 @@ def test_push_input_limits(client: TestClient) -> None:
     assert client.post("/transactions", json=[{**ok, "description": "x" * 501}]).status_code == 422
     assert client.post("/transactions", json=[{**ok, "id": "i" * 101}]).status_code == 422
     assert client.post("/transactions", json=[{**ok, "source": "s" * 101}]).status_code == 422
+
+
+@pytest.fixture
+def secured(tmp_path) -> TestClient:
+    from pydantic import SecretStr
+
+    context = build_context(
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            cache_path=tmp_path / "cache.json",
+            api_key=SecretStr("s3cret"),
+        )
+    )
+    load_initial_data(context)
+    return TestClient(create_api(context))
+
+
+ITEM = {"date": "2024-05-01", "amount": "-9.90", "description": "Padaria", "source": "t"}
+
+
+def test_post_requires_api_key_when_configured(secured: TestClient) -> None:
+    for call in (
+        lambda h: secured.post("/transactions", json=[ITEM], headers=h),
+        lambda h: secured.post("/classify", json={"descriptions": ["a"]}, headers=h),
+    ):
+        missing = call({})
+        assert missing.status_code == 401
+        assert missing.headers["www-authenticate"] == "ApiKey"
+        assert call({"X-API-Key": "wrong"}).status_code == 401
+    assert (
+        secured.post("/transactions", json=[ITEM], headers={"X-API-Key": "s3cret"}).status_code
+        == 201
+    )
+    assert (
+        secured.post(
+            "/classify", json={"descriptions": ["a"]}, headers={"X-API-Key": "s3cret"}
+        ).status_code
+        == 200
+    )
+
+
+def test_get_routes_stay_open_with_api_key(secured: TestClient) -> None:
+    assert secured.get("/health").status_code == 200
+    assert secured.get("/summary").status_code == 200
+
+
+def test_post_is_open_without_api_key(client: TestClient) -> None:
+    assert client.post("/classify", json={"descriptions": ["a"]}).status_code == 200

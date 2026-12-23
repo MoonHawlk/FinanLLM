@@ -19,7 +19,7 @@ from finanllm.adapters.sources.mcp_source import McpSource
 from finanllm.adapters.sources.ofx_source import OfxSource
 from finanllm.adapters.sources.simulated_stream import SimulatedStream
 from finanllm.config import STREAM_SOURCES, Settings
-from finanllm.errors import SourceError
+from finanllm.errors import ConfigError, SourceError
 from finanllm.ports import LLMClient, TransactionRepository, TransactionSource, TransactionStream
 from finanllm.services import IngestionService, IngestReport, InsightsService
 from finanllm.services.classification import ClassificationService, PredictionCache
@@ -41,6 +41,11 @@ def build_llm(settings: Settings) -> LLMClient:
     if settings.llm_provider == "ollama":
         return OllamaLLM(host=settings.ollama_host, **model)
     if settings.llm_provider == "anthropic":
+        if not settings.allow_remote_llm:
+            raise ConfigError(
+                "The anthropic provider sends transaction descriptions to a third party; "
+                "set FINANLLM_ALLOW_REMOTE_LLM=true to opt in, or use the local ollama provider"
+            )
         key = settings.anthropic_api_key
         return AnthropicLLM(api_key=key.get_secret_value() if key else None, **model)
     return FakeLLM()
@@ -88,7 +93,9 @@ def build_context(settings: Settings | None = None) -> AppContext:
     settings = settings or Settings()
     repository = InMemoryRepository()
     classification = ClassificationService(
-        build_llm(settings), PredictionCache(settings.cache_path)
+        build_llm(settings),
+        PredictionCache(settings.cache_path),
+        redact_pii=settings.redact_pii,
     )
     ingestion = IngestionService(
         repository, classification if settings.classify_on_ingest else None

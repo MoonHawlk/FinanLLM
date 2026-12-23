@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     ollama_host: str = "http://localhost:11434"
     anthropic_api_key: SecretStr | None = None
 
+    redact_pii: bool = True
+    allow_remote_llm: bool = False
+
+    mcp_allow_ingest: bool = False
+    ingest_dir: Path = Path("data")
+    mcp_max_rows: int = 500
+
+    api_key: SecretStr | None = None
+    api_host: str = "127.0.0.1"
+
     cache_path: Path = Path(".cache/predictions.json")
     classify_on_ingest: bool = True
     dashboard_config: Path = Path("dashboard.toml")

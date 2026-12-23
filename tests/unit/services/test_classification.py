@@ -204,3 +204,21 @@ def test_cached_disallowed_category_is_a_miss():
     svc = ClassificationService(spy, cache, categories=[Category.ALIMENTACAO])
     assert svc.classify_descriptions(["Padaria"])[0].category is Category.ALIMENTACAO
     assert len(spy.calls) == 1
+
+
+def test_redacted_text_reaches_the_llm_but_cache_keys_use_original() -> None:
+    spy = SpyLLM()
+    svc = ClassificationService(spy)
+    raw = "Pix - Enviado - 123.456.789-09 joao@x.com"
+    svc.classify_descriptions([raw])
+    assert spy.calls == [["Pix - Enviado - [CPF] [EMAIL]"]]
+    # same original again is a cache hit: no second LLM call
+    svc.classify_descriptions([raw])
+    assert len(spy.calls) == 1
+
+
+def test_redaction_can_be_disabled() -> None:
+    spy = SpyLLM()
+    raw = "Pix - Enviado - 123.456.789-09"
+    ClassificationService(spy, redact_pii=False).classify_descriptions([raw])
+    assert spy.calls == [[raw]]
