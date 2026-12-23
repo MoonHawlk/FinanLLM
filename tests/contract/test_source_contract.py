@@ -10,6 +10,7 @@ import pytest
 from finanllm.adapters.sources.csv_source import CsvSource
 from finanllm.adapters.sources.databricks_source import DatabricksSource
 from finanllm.adapters.sources.ofx_source import OfxSource
+from finanllm.adapters.sources.simulated_stream import SimulatedStream
 from finanllm.domain import Transaction
 from finanllm.ports.sources import TransactionSource
 
@@ -50,6 +51,7 @@ SOURCE_FACTORIES: list[tuple[str, Callable[[], TransactionSource]]] = [
     ("csv-br", lambda: CsvSource(FIXTURES / "br_export.csv", sep=";", decimal=",")),
     ("ofx", lambda: OfxSource(FIXTURES / "sample.ofx")),
     ("databricks", lambda: DatabricksSource("select 1", connection_factory=_FakeConnection)),
+    ("simulated", lambda: SimulatedStream(limit=3)),
 ]
 
 
