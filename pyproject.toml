@@ -100,11 +100,16 @@ layers = [
     "finanllm.domain",
 ]
 
-# TODO(Tasks 12-15): forbidden contracts require existing source modules, so add
-# finanllm.api / finanllm.ui / finanllm.mcp / finanllm.cli to source_modules when each
-# package is created. Until then the inner layers are guarded against adapters.
+# Consumers are listed as their packages are created (a forbidden contract needs existing
+# source modules): api so far; ui/mcp/cli join in Tasks 13-15.
 [[tool.importlinter.contracts]]
 name = "Inner layers and consumers never import adapters"
 type = "forbidden"
-source_modules = ["finanllm.services", "finanllm.ports", "finanllm.domain"]
+source_modules = [
+    "finanllm.services",
+    "finanllm.ports",
+    "finanllm.domain",
+    "finanllm.api",
+]
 forbidden_modules = ["finanllm.adapters"]
+allow_indirect_imports = true  # consumers reach bootstrap, which wires adapters; only direct imports are banned

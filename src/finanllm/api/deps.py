@@ -1,0 +1,52 @@
+"""Shared dependencies: the app context and the query-string -> TransactionFilter mapping."""
+
+from typing import Annotated
+
+from fastapi import HTTPException, Query, Request
+
+from finanllm.bootstrap import AppContext
+from finanllm.domain import Category, TransactionFilter, parse_category
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+_MONTH_DOC = "Month as YYYY-MM."
+
+
+def get_ctx(request: Request) -> AppContext:
+    ctx: AppContext = request.app.state.ctx
+    return ctx
+
+
+def _parse_categories(values: list[str] | None) -> frozenset[Category] | None:
+    if not values:
+        return None
+    parsed: set[Category] = set()
+    for value in values:
+        category = parse_category(value)
+        # parse_category maps unknown text to UNCATEGORIZED; in a query that is an error.
+        if category is None or (
+            category is Category.UNCATEGORIZED
+            and value.strip().casefold() != Category.UNCATEGORIZED.value.casefold()
+        ):
+            raise HTTPException(status_code=422, detail=f"Unknown category: {value!r}")
+        parsed.add(category)
+    return frozenset(parsed)
+
+
+def filter_from_query(
+    start_month: Annotated[
+        str | None, Query(pattern=MONTH_PATTERN, description=f"First month. {_MONTH_DOC}")
+    ] = None,
+    end_month: Annotated[
+        str | None, Query(pattern=MONTH_PATTERN, description=f"Last month. {_MONTH_DOC}")
+    ] = None,
+    category: Annotated[list[str] | None, Query(description="Repeatable category filter.")] = None,
+    source: Annotated[list[str] | None, Query(description="Repeatable source filter.")] = None,
+    q: Annotated[str | None, Query(description="Case-insensitive description search.")] = None,
+) -> TransactionFilter:
+    return TransactionFilter(
+        start_month=start_month,
+        end_month=end_month,
+        categories=_parse_categories(category),
+        sources=frozenset(source) if source else None,
+        text=q or None,
+    )
