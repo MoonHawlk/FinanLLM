@@ -84,11 +84,13 @@ class MonthPointOut(BaseModel):
 
 class TransactionIn(BaseModel):
     date: datetime.date
-    amount: Decimal
-    description: str = Field(min_length=1)
+    amount: Decimal = Field(allow_inf_nan=False)
+    description: str = Field(min_length=1, max_length=500)
     category: str | None = Field(default=None, description="Unknown values map to uncategorized.")
-    id: str | None = Field(default=None, description="Generated from the content when absent.")
-    source: str = "api"
+    id: str | None = Field(
+        default=None, max_length=100, description="Generated from the content when absent."
+    )
+    source: str = Field(default="api", max_length=100)
 
     @field_validator("description")
     @classmethod

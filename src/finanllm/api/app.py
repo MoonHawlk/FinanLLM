@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, Query
 
 import finanllm
 from finanllm.api.deps import filter_from_query, get_ctx
@@ -55,7 +55,9 @@ def list_transactions(
 
 
 @transactions.post("/transactions", status_code=201)
-def push_transactions(ctx: Ctx, body: list[TransactionIn]) -> IngestReportOut:
+def push_transactions(
+    ctx: Ctx, body: Annotated[list[TransactionIn], Body(max_length=1000)]
+) -> IngestReportOut:
     """Ingest pushed transactions (idempotent); uncategorized ones are classified."""
     report = ctx.ingestion.ingest_items([item.to_domain() for item in body])
     return IngestReportOut.from_domain(report)
@@ -82,6 +84,7 @@ def classify(ctx: Ctx, body: ClassifyIn) -> list[PredictionOut]:
 
 
 def create_api(ctx: AppContext) -> FastAPI:
+    """Build the API app; routes reach services only through the given context."""
     app = FastAPI(
         title="FinanLLM API",
         version=finanllm.__version__,

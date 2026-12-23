@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import finanllm
 from finanllm.api import create_api
 from finanllm.bootstrap import build_context, load_initial_data
 from finanllm.config import Settings
@@ -14,7 +15,13 @@ CSV = Path(__file__).resolve().parents[1] / "fixtures" / "api_small.csv"
 @pytest.fixture
 def ctx(tmp_path):
     context = build_context(
-        Settings(csv_path=CSV, csv_sep=";", csv_decimal=",", cache_path=tmp_path / "cache.json")
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            cache_path=tmp_path / "cache.json",
+        )
     )
     load_initial_data(context)
     return context
@@ -132,7 +139,7 @@ def test_classify_bounds(client: TestClient) -> None:
 def test_openapi_lists_all_paths(client: TestClient) -> None:
     spec = client.get("/openapi.json").json()
     assert spec["info"]["title"] == "FinanLLM API"
-    assert spec["info"]["version"] == "0.2.0"
+    assert spec["info"]["version"] == finanllm.__version__
     assert set(spec["paths"]) == {
         "/health",
         "/summary",
@@ -142,3 +149,17 @@ def test_openapi_lists_all_paths(client: TestClient) -> None:
         "/classify",
     }
     assert set(spec["paths"]["/transactions"]) == {"get", "post"}
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity"])
+def test_push_rejects_non_finite_amounts(client: TestClient, amount: str) -> None:
+    item = {"date": "2024-05-01", "amount": amount, "description": "X"}
+    assert client.post("/transactions", json=[item]).status_code == 422
+
+
+def test_push_input_limits(client: TestClient) -> None:
+    ok = {"date": "2024-05-01", "amount": 1, "description": "X"}
+    assert client.post("/transactions", json=[ok] * 1001).status_code == 422
+    assert client.post("/transactions", json=[{**ok, "description": "x" * 501}]).status_code == 422
+    assert client.post("/transactions", json=[{**ok, "id": "i" * 101}]).status_code == 422
+    assert client.post("/transactions", json=[{**ok, "source": "s" * 101}]).status_code == 422

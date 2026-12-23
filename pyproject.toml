@@ -112,4 +112,5 @@ source_modules = [
     "finanllm.api",
 ]
 forbidden_modules = ["finanllm.adapters"]
-allow_indirect_imports = true  # consumers reach bootstrap, which wires adapters; only direct imports are banned
+# bootstrap is the only sanctioned path to adapters; every other edge stays checked.
+ignored_imports = ["finanllm.bootstrap -> finanllm.adapters.**"]
