@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Sources that deliver an unbounded stream instead of a bounded batch.
@@ -45,7 +45,8 @@ class Settings(BaseSettings):
 
     mcp_allow_ingest: bool = False
     ingest_dir: Path = Path("data")
-    mcp_max_rows: int = 500
+    mcp_max_rows: int = Field(default=500, ge=1)
+    mcp_redact_output: bool = True
 
     api_key: SecretStr | None = None
     api_host: str = "127.0.0.1"

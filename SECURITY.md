@@ -23,21 +23,24 @@ preferred real provider.
 ## Controls
 
 - **S1 Data minimisation.** Only the transaction description is sent to an LLM, after PII
-  redaction (CNPJ, CPF, e-mail, phone, runs of 6+ digits). Amounts, dates and ids never leave the
-  process. On by default; `FINANLLM_REDACT_PII=false` disables it.
+  redaction (CNPJ, CPF, e-mail, card, phone, runs of 6+ digits). Amounts, dates and ids never leave
+  the process. On by default; `FINANLLM_REDACT_PII=false` disables it. The same redaction applies
+  to descriptions returned by MCP tools (`FINANLLM_MCP_REDACT_OUTPUT=true` by default).
 - **S2 Remote LLMs are opt-in.** The `anthropic` provider is refused with a `ConfigError` unless
   `FINANLLM_ALLOW_REMOTE_LLM=true`. `ollama` (local, open-weight models) needs no opt-in.
 - **S3 Least-privilege MCP.** Tools are read-only by default. `ingest_csv` is disabled unless
   `FINANLLM_MCP_ALLOW_INGEST=true` and then only reads files inside `FINANLLM_INGEST_DIR`
-  (default `data/`; paths resolving outside are rejected, relative paths resolve against it).
-  `list_transactions` returns at most `FINANLLM_MCP_MAX_ROWS` rows (default 500).
+  (default `data/`). Only relative paths are accepted; absolute, drive and UNC paths and
+  anything resolving outside the directory (including via symlinks) are rejected, and errors never
+  echo server paths. `list_transactions` returns at most `FINANLLM_MCP_MAX_ROWS` rows (default 500).
   `classify_transaction` rejects empty descriptions and those over 500 characters.
 - **S4 API.** `FINANLLM_API_HOST` defaults to `127.0.0.1`. When `FINANLLM_API_KEY` is set,
   `POST /transactions` and `POST /classify` require a matching `X-API-Key` header (constant-time
   comparison, otherwise `401` with `WWW-Authenticate: ApiKey`). GET routes stay open: keep the
   default loopback bind or put a reverse proxy with authentication in front of them.
-- **S5 Prompt-injection containment.** Descriptions are wrapped in a `<transactions>` block and
-  the system prompt states they are untrusted data. Output is schema-constrained and validated
+- **S5 Prompt-injection containment.** Descriptions are wrapped in a `<transactions>` block (each
+  collapsed to one line with `<`/`>` escaped, so the delimiter cannot be forged) and the system
+  prompt states they are untrusted data. Output is schema-constrained and validated
   (allowed categories only), so an injected instruction can at most produce a wrong category.
 - **S6 Secrets.** Read only from the environment or `.env` as `SecretStr`; never logged or
   printed in `repr`. `.env` is git-ignored.
@@ -48,6 +51,8 @@ preferred real provider.
   merchant are needed for classification), nor are free-text addresses or 4-5 digit numbers.
   Use a local model if descriptions are sensitive.
 - The prediction cache (`FINANLLM_CACHE_PATH`) stores normalised descriptions in plain text on disk.
+- MCP clients (models) do receive amounts, dates and categories: analysis needs them.
+- The API's GET routes return raw, unredacted data to local or authenticated HTTP clients (not models).
 - With a remote provider, redacted descriptions are still processed by that third party.
 - Prompt-injection containment reduces but cannot eliminate misclassification by a hostile description.
 - The API key is a single shared secret; there is no per-user authentication, rate limiting or TLS.

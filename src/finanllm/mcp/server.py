@@ -1,5 +1,6 @@
 """MCP server (stdio): a consumer of the services through `AppContext` only."""
 
+import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,12 @@ from finanllm.bootstrap import AppContext, build_context, build_csv_source, load
 from finanllm.config import Settings
 from finanllm.domain import Category, TransactionFilter, parse_category
 from finanllm.errors import SourceError
+from finanllm.services.redaction import redact
 
 __all__ = ["build_mcp_server", "run_stdio"]
 
+logger = logging.getLogger(__name__)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-_MAX_LIMIT = 1000
 _MAX_DESCRIPTION = 500
 
 
@@ -78,8 +80,8 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         limit: int = 50,
     ) -> list[dict[str, Any]]:
         """List transactions newest first, optionally filtered by YYYY-MM range and category."""
-        if not 1 <= limit <= _MAX_LIMIT:
-            raise ToolError(f"limit must be between 1 and {_MAX_LIMIT}, got {limit}")
+        if limit < 1:
+            raise ToolError(f"limit must be at least 1, got {limit}")
         # `limit` is silently capped at FINANLLM_MCP_MAX_ROWS (spec S3).
         capped = min(limit, ctx.settings.mcp_max_rows)
         txs = ctx.insights.view(_filter(start_month, end_month, category)).transactions[:capped]
@@ -88,7 +90,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
                 "id": tx.id,
                 "date": tx.date.isoformat(),
                 "amount": _money(tx.amount),
-                "description": tx.description,
+                "description": redact(tx.description)
+                if ctx.settings.mcp_redact_output
+                else tx.description,
                 "category": tx.category.value if tx.category else None,
                 "source": tx.source,
             }
@@ -136,15 +140,20 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         settings = ctx.settings
         if not settings.mcp_allow_ingest:
             raise ToolError("ingest_csv is disabled; set FINANLLM_MCP_ALLOW_INGEST=true to enable")
-        root = settings.ingest_dir.resolve()
         requested = Path(path)
-        target = (requested if requested.is_absolute() else root / requested).resolve()
+        if requested.is_absolute() or requested.drive or requested.anchor:
+            raise ToolError("path must be relative to FINANLLM_INGEST_DIR")
+        root = settings.ingest_dir.resolve()
+        target = (root / requested).resolve()
         if not target.is_relative_to(root):
-            raise ToolError(f"path is outside the allowed ingest directory ({settings.ingest_dir})")
+            raise ToolError(f"path {path!r} is outside the allowed ingest directory")
         try:
             report = ctx.ingestion.ingest(build_csv_source(settings, target))
         except SourceError as exc:
-            raise ToolError(str(exc)) from exc
+            logger.warning("ingest_csv failed for %r: %s", path, exc)
+            raise ToolError(
+                f"could not ingest {path!r}: file missing, unreadable or malformed"
+            ) from exc
         return {"read": report.read, "added": report.added, "classified": report.classified}
 
     return server

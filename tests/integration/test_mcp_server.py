@@ -144,7 +144,7 @@ def _ingest_ctx(tmp_path: Path, **overrides: Any) -> AppContext:
 def test_ingest_csv_is_idempotent(tmp_path: Path) -> None:
     ctx = _ingest_ctx(tmp_path, csv_path=CSV)
     load_initial_data(ctx)
-    first = structured(ctx, "ingest_csv", {"path": str(CSV)})
+    first = structured(ctx, "ingest_csv", {"path": CSV.name})
     assert first["read"] == 4
     assert first["added"] == 0  # already loaded
     assert len(ctx.repository.all()) == 4
@@ -152,43 +152,77 @@ def test_ingest_csv_is_idempotent(tmp_path: Path) -> None:
 
 def test_ingest_csv_into_empty_context(tmp_path: Path) -> None:
     empty = _ingest_ctx(tmp_path)
-    report = structured(empty, "ingest_csv", {"path": str(CSV)})
+    report = structured(empty, "ingest_csv", {"path": CSV.name})
     assert report["read"] == 4
     assert report["added"] == 4
     assert structured(empty, "get_summary")["count"] == 4
 
 
-def test_ingest_csv_relative_path_resolves_against_ingest_dir(tmp_path: Path) -> None:
-    empty = _ingest_ctx(tmp_path)
-    assert structured(empty, "ingest_csv", {"path": CSV.name})["added"] == 4
-
-
-def test_ingest_csv_missing_file_is_a_tool_error(tmp_path: Path) -> None:
+def test_ingest_csv_missing_file_does_not_leak_server_paths(tmp_path: Path) -> None:
     ctx = _ingest_ctx(tmp_path, ingest_dir=tmp_path)
-    result = call(ctx, "ingest_csv", {"path": str(tmp_path / "missing.csv")})
-    assert "missing.csv" in error_text(result)
+    text = error_text(call(ctx, "ingest_csv", {"path": "missing.csv"}))
+    assert "missing.csv" in text
+    assert str(tmp_path) not in text
 
 
 def test_ingest_csv_disabled_by_default(ctx: AppContext) -> None:
-    result = call(ctx, "ingest_csv", {"path": str(CSV)})
+    result = call(ctx, "ingest_csv", {"path": CSV.name})
     assert "FINANLLM_MCP_ALLOW_INGEST" in error_text(result)
 
 
-def test_ingest_csv_rejects_paths_outside_ingest_dir(tmp_path: Path) -> None:
+def test_ingest_csv_rejects_traversal(tmp_path: Path) -> None:
     ctx = _ingest_ctx(tmp_path)
-    for path in ("../outside.csv", str(tmp_path / "other.csv")):
-        assert "outside" in error_text(call(ctx, "ingest_csv", {"path": path})).lower()
-    assert ctx.repository.all() == [] or len(ctx.repository.all()) == 0
+    text = error_text(call(ctx, "ingest_csv", {"path": "../outside.csv"}))
+    assert "outside" in text and str(tmp_path) not in text
+    assert ctx.repository.all() == []
+
+
+@pytest.mark.parametrize(
+    "path", ["C:\\Windows\\x.csv", "\\\\server\\share\\x.csv", "/etc/passwd", str(CSV)]
+)
+def test_ingest_csv_rejects_absolute_and_unc_paths(tmp_path: Path, path: str) -> None:
+    ctx = _ingest_ctx(tmp_path)
+    text = error_text(call(ctx, "ingest_csv", {"path": path}))
+    assert "relative to FINANLLM_INGEST_DIR" in text
+    assert ctx.repository.all() == []
 
 
 def test_list_transactions_limit_is_capped_by_mcp_max_rows(tmp_path: Path) -> None:
     ctx = _ingest_ctx(tmp_path, csv_path=CSV, mcp_max_rows=2)
     load_initial_data(ctx)
-    assert len(structured(ctx, "list_transactions", {"limit": 1000})) == 2
+    assert len(ctx.repository.all()) > 2
+    assert len(structured(ctx, "list_transactions", {"limit": 10_000})) == 2
 
 
-def test_list_transactions_huge_limit_default_cap(ctx: AppContext) -> None:
-    assert len(structured(ctx, "list_transactions", {"limit": 1000})) <= 500
+def test_mcp_max_rows_must_be_positive() -> None:
+    with pytest.raises(ValueError):
+        Settings(mcp_max_rows=0)
+
+
+def _ctx_with_pii(tmp_path: Path, **overrides: Any) -> AppContext:
+    ctx = _ingest_ctx(tmp_path, **overrides)
+    ctx.ingestion.ingest_items([_pii_tx()])
+    return ctx
+
+
+def _pii_tx() -> Any:
+    import datetime
+    from decimal import Decimal
+
+    from finanllm.domain import Transaction, make_transaction_id
+
+    d, amt, desc = datetime.date(2024, 5, 1), Decimal("-10"), "Pix 123.456.789-09 joao@x.com"
+    return Transaction(id=make_transaction_id(d, amt, desc), date=d, amount=amt, description=desc)
+
+
+def test_mcp_output_is_redacted_by_default(tmp_path: Path) -> None:
+    rows = structured(_ctx_with_pii(tmp_path), "list_transactions")
+    assert rows[0]["description"] == "Pix [CPF] [EMAIL]"
+
+
+def test_mcp_output_redaction_can_be_disabled(tmp_path: Path) -> None:
+    rows = structured(_ctx_with_pii(tmp_path, mcp_redact_output=False), "list_transactions")
+    assert rows[0]["description"] == "Pix 123.456.789-09 joao@x.com"
 
 
 @pytest.mark.parametrize("description", ["", "   ", "x" * 501])

@@ -64,6 +64,21 @@ def test_simulated_stream_fills_repository(tmp_path) -> None:
     assert isinstance(ctx.stop_event, threading.Event)
 
 
-def test_context_wires_redact_pii_flag() -> None:
-    assert build_context(Settings()).classification._redact_pii is True
-    assert build_context(Settings(redact_pii=False)).classification._redact_pii is False
+@pytest.mark.parametrize(("flag", "expected"), [(True, "Pix [CPF]"), (False, "Pix 123.456.789-09")])
+def test_context_wires_redact_pii_flag(flag: bool, expected: str, tmp_path: Path) -> None:
+    class Spy:
+        name = "spy"
+
+        def __init__(self) -> None:
+            self.seen: list[str] = []
+            self.inner = FakeLLM()
+
+        def classify(self, descriptions, categories):
+            self.seen.extend(descriptions)
+            return self.inner.classify(descriptions, categories)
+
+    spy = Spy()
+    ctx = build_context(Settings(redact_pii=flag, cache_path=tmp_path / "c.json"))
+    ctx.classification.llm = spy
+    ctx.classification.classify_descriptions(["Pix 123.456.789-09"])
+    assert spy.seen == [expected]
