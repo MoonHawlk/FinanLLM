@@ -1,0 +1,53 @@
+# AGENTS.md
+
+Guide for coding agents working on FinanLLM. Language: English for code and docs;
+category values stay in Portuguese exactly as in the sample CSV.
+
+## Architecture (ports and adapters)
+
+Package `src/finanllm`:
+
+- `domain` — pure models and rules (money is `Decimal`). Imports nothing from `finanllm`.
+- `ports` — protocols (sources, classifier, repository, LLM client).
+- `services` — use cases. Import only `domain` and `ports`.
+- `adapters` — concrete I/O (CSV/OFX, Databricks, Kafka, Ollama, Anthropic, fake).
+- `api`, `ui`, `mcp`, `cli` — delivery layers. Never import `finanllm.adapters`.
+- `bootstrap` — the only module that wires adapters into services.
+- `config` — settings from environment (`.env.example`).
+
+Dependency rule (enforced by import-linter): `domain` ← `ports` ← `services` ←
+delivery layers; only `bootstrap` imports `adapters`.
+
+## Commands
+
+```
+uv sync --all-extras
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run lint-imports
+```
+
+## Rules
+
+- No pandas in the core package. `float` only at serialization/visual edges.
+- Optional extras: `databricks`, `kafka`, `anthropic`. A missing extra raises
+  `MissingExtraError` with the `pip install "finanllm[<extra>]"` hint.
+- Tests never touch the network, a real LLM, Databricks or Kafka. Use the fake provider.
+- Write tests first (red, then green).
+
+## Documentation standard
+
+Follow `docs/manual/00-style-guide.md` (assertive, aviation-manual style: imperative
+steps, one action per step, explicit warnings and cautions).
+
+## Definition of done
+
+Tests, ruff, mypy and import-linter are green, and the relevant docs are updated.
+
+## Commits
+
+Conventional commit subjects (`feat:`, `fix:`, `docs:`, `chore:`). End every message with:
+
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`

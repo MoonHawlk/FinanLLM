@@ -172,3 +172,8 @@ cython_debug/
 
 # agent workspace
 .superpowers/
+
+# generated
+.cache/
+reports/*.md
+!reports/.gitkeep

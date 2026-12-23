@@ -1,0 +1,66 @@
+[project]
+name = "finanllm"
+version = "0.2.0"
+description = "LLM-assisted personal finance analytics with a ports-and-adapters architecture."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.2",
+    "typer>=0.12",
+    "httpx>=0.27",
+    "ofxparse>=0.21",
+    "fastapi>=0.111",
+    "uvicorn>=0.30",
+    "mcp>=1.0",
+    "dash>=2.17",
+    "plotly>=5.22",
+]
+
+[project.optional-dependencies]
+databricks = ["databricks-sql-connector>=3.0"]
+kafka = ["confluent-kafka>=2.4"]
+anthropic = ["anthropic>=0.40"]
+
+[project.scripts]
+finanllm = "finanllm.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "import-linter>=2.0",
+    "pre-commit>=3.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/finanllm"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# legacy POC files, removed in Task 16
+extend-exclude = ["classificador_llm.py", "dashboard.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/finanllm"]
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["finanllm.domain.*", "finanllm.ports.*", "finanllm.services.*"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=finanllm --cov-report=term-missing"
