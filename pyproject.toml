@@ -69,3 +69,42 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "--cov=finanllm --cov-report=term-missing"
 filterwarnings = ["ignore:Call to deprecated method:DeprecationWarning:ofxparse"]
+
+[tool.importlinter]
+root_package = "finanllm"
+
+[[tool.importlinter.contracts]]
+name = "Domain is a leaf: imports no other finanllm package"
+type = "forbidden"
+source_modules = ["finanllm.domain"]
+forbidden_modules = [
+    "finanllm.ports",
+    "finanllm.services",
+    "finanllm.adapters",
+    "finanllm.bootstrap",
+    "finanllm.config",
+    "finanllm.errors",
+]
+
+# Layers, top to bottom. Parenthesised layers are optional: api/ui/mcp/cli are created in
+# Tasks 12-15 and are checked automatically as soon as they exist. Adapters sit outside
+# the stack on purpose: only bootstrap (and tests) wire them, and they may use services.
+[[tool.importlinter.contracts]]
+name = "Layered architecture"
+type = "layers"
+layers = [
+    "(finanllm.api) | (finanllm.ui) | (finanllm.mcp) | (finanllm.cli)",
+    "finanllm.bootstrap",
+    "finanllm.services",
+    "finanllm.ports",
+    "finanllm.domain",
+]
+
+# TODO(Tasks 12-15): forbidden contracts require existing source modules, so add
+# finanllm.api / finanllm.ui / finanllm.mcp / finanllm.cli to source_modules when each
+# package is created. Until then the inner layers are guarded against adapters.
+[[tool.importlinter.contracts]]
+name = "Inner layers and consumers never import adapters"
+type = "forbidden"
+source_modules = ["finanllm.services", "finanllm.ports", "finanllm.domain"]
+forbidden_modules = ["finanllm.adapters"]
