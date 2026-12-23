@@ -118,3 +118,23 @@ def test_missing_sdk_raises_missing_extra(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setitem(sys.modules, "anthropic", None)
     with pytest.raises(MissingExtraError, match=r"finanllm\[anthropic\]"):
         AnthropicLLM()
+
+
+def test_total_usage_accumulates_and_last_usage_resets() -> None:
+    client = FakeClient()
+    llm = AnthropicLLM(client=client)
+    assert llm.total_usage == {"input_tokens": 0, "output_tokens": 0}
+    llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    assert llm.total_usage == {"input_tokens": 22, "output_tokens": 14}
+    assert llm.last_usage == {"input_tokens": 11, "output_tokens": 7}
+
+
+def test_failed_call_resets_last_usage_and_keeps_total() -> None:
+    llm = AnthropicLLM(client=FakeClient())
+    llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    llm._client = FakeClient(error=RuntimeError("boom"))
+    with pytest.raises(LLMError):
+        llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    assert llm.last_usage is None
+    assert llm.total_usage == {"input_tokens": 11, "output_tokens": 7}

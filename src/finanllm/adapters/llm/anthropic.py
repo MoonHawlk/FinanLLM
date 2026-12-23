@@ -34,6 +34,7 @@ class AnthropicLLM:
         self._effort = effort
         self._fallbacks = fallbacks
         self.last_usage: dict[str, int] | None = None
+        self.total_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
         if client is None:
             try:
                 import anthropic
@@ -46,6 +47,7 @@ class AnthropicLLM:
     def classify(
         self, descriptions: Sequence[str], categories: Sequence[Category]
     ) -> list[Prediction]:
+        self.last_usage = None
         kwargs: dict[str, Any] = {
             "model": self._model,
             "max_tokens": self._max_tokens,
@@ -65,7 +67,11 @@ class AnthropicLLM:
                 response = self._client.messages.create(**kwargs)
         except Exception as exc:  # SDK APIError, or anything a client raises
             raise LLMError(f"Claude request failed: {exc}") from exc
-        return parse_items(self._extract(response), len(descriptions), categories)
+        predictions = parse_items(self._extract(response), len(descriptions), categories)
+        if self.last_usage is not None:
+            for key, value in self.last_usage.items():
+                self.total_usage[key] += value
+        return predictions
 
     def _extract(self, response: Any) -> dict[str, Any]:
         usage = getattr(response, "usage", None)
