@@ -101,7 +101,7 @@ layers = [
 ]
 
 # Consumers are listed as their packages are created (a forbidden contract needs existing
-# source modules): api so far; ui/mcp/cli join in Tasks 13-15.
+# source modules): api and mcp so far; ui/cli join in Tasks 14-15.
 [[tool.importlinter.contracts]]
 name = "Inner layers and consumers never import adapters"
 type = "forbidden"
@@ -110,6 +110,7 @@ source_modules = [
     "finanllm.ports",
     "finanllm.domain",
     "finanllm.api",
+    "finanllm.mcp",
 ]
 forbidden_modules = ["finanllm.adapters"]
 # bootstrap is the only sanctioned path to adapters; every other edge stays checked.

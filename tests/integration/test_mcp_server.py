@@ -1,0 +1,156 @@
+"""MCP server tests: in-process via `mcp.Client(MCPServer)` (SDK 2.x), no subprocess."""
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp import Client
+from mcp.types import CallToolResult
+
+from finanllm.bootstrap import AppContext, build_context, load_initial_data
+from finanllm.config import Settings
+from finanllm.domain import metrics
+from finanllm.mcp import build_mcp_server
+
+CSV = Path(__file__).resolve().parents[1] / "fixtures" / "api_small.csv"
+TOOLS = {
+    "get_summary",
+    "list_transactions",
+    "spending_by_category",
+    "monthly_trend",
+    "classify_transaction",
+    "ingest_csv",
+}
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> AppContext:
+    context = build_context(
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            cache_path=tmp_path / "cache.json",
+        )
+    )
+    load_initial_data(context)
+    return context
+
+
+def call(ctx: AppContext, tool: str, args: dict[str, Any] | None = None) -> CallToolResult:
+    async def run() -> CallToolResult:
+        async with Client(build_mcp_server(ctx)) as client:
+            return await client.call_tool(tool, args or {})
+
+    return asyncio.run(run())
+
+
+def structured(ctx: AppContext, tool: str, args: dict[str, Any] | None = None) -> Any:
+    result = call(ctx, tool, args)
+    assert not result.is_error, result.content
+    assert result.structured_content is not None
+    content = result.structured_content
+    return content.get("result", content)
+
+
+def error_text(result: CallToolResult) -> str:
+    assert result.is_error
+    return " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_lists_all_six_tools(ctx: AppContext) -> None:
+    async def run() -> set[str]:
+        async with Client(build_mcp_server(ctx)) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
+    assert asyncio.run(run()) == TOOLS
+
+
+def test_get_summary_matches_domain_metrics(ctx: AppContext) -> None:
+    expected = metrics.summary(ctx.repository.all())
+    body = structured(ctx, "get_summary")
+    assert body["income"] == float(expected.income) == 4500.0
+    assert body["expenses"] == float(expected.expenses) == 1434.56
+    assert body["balance"] == float(expected.balance)
+    assert body["count"] == 4
+
+
+def test_get_summary_for_empty_range_is_zeros(ctx: AppContext) -> None:
+    body = structured(ctx, "get_summary", {"start_month": "2099-01"})
+    assert body["count"] == 0
+    assert body["savings_rate"] is None
+
+
+def test_classify_transaction(ctx: AppContext) -> None:
+    body = structured(ctx, "classify_transaction", {"description": "Pix - Recebido"})
+    assert body["category"] == "Receitas"
+
+
+def test_list_transactions_shape_and_limit(ctx: AppContext) -> None:
+    rows = structured(ctx, "list_transactions", {"limit": 2})
+    assert len(rows) == 2
+    for row in rows:
+        assert {"id", "date", "amount", "description", "category"} <= row.keys()
+    assert rows[0]["date"] == "2024-04-15"  # newest first, ISO string
+    assert rows[0]["amount"] == 1000.0
+
+
+def test_list_transactions_filter_matching_nothing_is_empty(ctx: AppContext) -> None:
+    assert structured(ctx, "list_transactions", {"start_month": "2099-01"}) == []
+
+
+def test_list_transactions_filters_by_category(ctx: AppContext) -> None:
+    rows = structured(ctx, "list_transactions", {"category": "receitas"})
+    assert {row["category"] for row in rows} == {"Receitas"}
+    assert len(rows) == 2
+
+
+def test_spending_by_category_and_monthly_trend(ctx: AppContext) -> None:
+    spending = structured(ctx, "spending_by_category")
+    assert spending[0] == {"category": "Moradia", "amount": 1234.56}
+    trend = structured(ctx, "monthly_trend")
+    assert [p["month"] for p in trend] == ["2024-03", "2024-04"]
+
+
+def test_invalid_month_is_a_tool_error(ctx: AppContext) -> None:
+    result = call(ctx, "get_summary", {"start_month": "2024-13"})
+    assert "YYYY-MM" in error_text(result)
+
+
+def test_unknown_category_is_a_tool_error(ctx: AppContext) -> None:
+    result = call(ctx, "list_transactions", {"category": "Nope"})
+    assert "Unknown category" in error_text(result)
+
+
+def test_limit_out_of_range_is_a_tool_error(ctx: AppContext) -> None:
+    assert "limit" in error_text(call(ctx, "list_transactions", {"limit": 0}))
+
+
+def test_ingest_csv_is_idempotent(ctx: AppContext) -> None:
+    first = structured(ctx, "ingest_csv", {"path": str(CSV)})
+    assert first["read"] == 4
+    assert first["added"] == 0  # already loaded by the fixture
+    assert len(ctx.repository.all()) == 4
+
+
+def test_ingest_csv_into_empty_context(tmp_path: Path) -> None:
+    empty = build_context(
+        Settings(
+            csv_sep=";", csv_decimal=",", llm_provider="fake", cache_path=tmp_path / "cache.json"
+        )
+    )
+    report = structured(empty, "ingest_csv", {"path": str(CSV)})
+    assert report["read"] == 4
+    assert report["added"] == 4
+    assert structured(empty, "get_summary")["count"] == 4
+
+
+def test_ingest_csv_missing_file_is_a_tool_error(ctx: AppContext, tmp_path: Path) -> None:
+    result = call(ctx, "ingest_csv", {"path": str(tmp_path / "missing.csv")})
+    assert "missing.csv" in error_text(result)
+
+
+def test_server_name(ctx: AppContext) -> None:
+    assert build_mcp_server(ctx).name == "finanllm"

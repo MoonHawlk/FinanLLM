@@ -5,6 +5,7 @@ Consumers (API, UI, MCP server, CLI) receive an `AppContext` and never build ada
 
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 from finanllm.adapters.llm.anthropic import AnthropicLLM
@@ -43,6 +44,11 @@ def build_llm(settings: Settings) -> LLMClient:
         key = settings.anthropic_api_key
         return AnthropicLLM(api_key=key.get_secret_value() if key else None, **model)
     return FakeLLM()
+
+
+def build_csv_source(settings: Settings, path: Path) -> TransactionSource:
+    """CSV source for an arbitrary file, using the configured separator and decimal mark."""
+    return CsvSource(path, sep=settings.csv_sep, decimal=settings.csv_decimal)
 
 
 def build_source(settings: Settings) -> TransactionSource | TransactionStream:
