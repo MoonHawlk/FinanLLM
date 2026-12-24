@@ -41,7 +41,8 @@ class PredictionCache:
     def __init__(self, path: Path | None) -> None:
         self._path = path
         self._items: dict[str, Prediction] = {}
-        self._lock = threading.Lock()  # guards _items
+        self._lock = threading.Lock()  # guards _items and _dirty
+        self._dirty = False  # True when _items holds entries not yet written to disk
         self._save_lock = threading.Lock()  # serializes snapshot + write + replace
         if path is not None and path.exists():
             self._load(path)
@@ -61,16 +62,24 @@ class PredictionCache:
     def put(self, key: str, prediction: Prediction) -> None:
         with self._lock:
             self._items[key] = prediction
+            self._dirty = True
 
     def save(self) -> None:
-        """Write a snapshot atomically (unique temp file, then ``os.replace``)."""
+        """Write a snapshot atomically (unique temp file, then ``os.replace``).
+
+        A no-op when nothing was ``put`` since the last successful save, so a stream that
+        hits the cache item by item does not rewrite the whole file each time.
+        """
         if self._path is None:
             return
         # Holding the save lock across snapshot and replace keeps an older snapshot from
         # overwriting a newer one, and avoids concurrent replaces of the same file.
         with self._save_lock:
             with self._lock:
+                if not self._dirty:
+                    return
                 items = dict(self._items)
+                self._dirty = False
             payload = {key: p.model_dump(mode="json") for key, p in items.items()}
             tmp = self._path.with_name(f"{self._path.name}.{uuid.uuid4().hex}.tmp")
             try:
@@ -79,6 +88,8 @@ class PredictionCache:
                 os.replace(tmp, self._path)
             except OSError as exc:
                 logger.warning("Could not save prediction cache %s: %s", self._path, exc)
+                with self._lock:
+                    self._dirty = True  # retry on the next save
                 with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)
 

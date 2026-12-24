@@ -338,3 +338,44 @@ def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(os, "replace", broken_replace)
     cache.save()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_call_with_only_cache_hits_does_not_rewrite_the_cache(tmp_path) -> None:
+    path = tmp_path / "c.json"
+    svc = ClassificationService(SpyLLM(), PredictionCache(path))
+    svc.classify_descriptions(["Padaria"])
+    assert path.exists()
+    path.unlink()
+    svc.classify_descriptions(["Padaria", "Padaria 12/03"])
+    assert not path.exists()
+
+
+def test_cache_save_is_a_no_op_without_new_entries(tmp_path) -> None:
+    path = tmp_path / "c.json"
+    cache = PredictionCache(path)
+    cache.put("k", Prediction(category=Category.MERCADO, confidence=0.9))
+    cache.save()
+    path.unlink()
+    cache.save()
+    assert not path.exists()
+    cache.put("j", Prediction(category=Category.MERCADO, confidence=0.9))
+    cache.save()
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"k", "j"}
+
+
+def test_failed_save_is_retried_on_the_next_save(tmp_path, monkeypatch) -> None:
+    import os
+
+    path = tmp_path / "c.json"
+    cache = PredictionCache(path)
+    cache.put("k", Prediction(category=Category.MERCADO, confidence=0.9))
+    real_replace = os.replace
+
+    def broken_replace(src, dst):
+        raise OSError("locked")
+
+    monkeypatch.setattr(os, "replace", broken_replace)
+    cache.save()
+    monkeypatch.setattr(os, "replace", real_replace)
+    cache.save()
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"k"}
