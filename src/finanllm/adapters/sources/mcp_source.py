@@ -2,14 +2,17 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from finanllm.adapters.sources._mapping import CsvColumns, row_to_transaction
+from finanllm.adapters.sources._mapping import CsvColumns, IdDisambiguator, row_to_transaction
 from finanllm.domain import Transaction
 from finanllm.errors import MissingExtraError, SourceError
 
 __all__ = ["McpSource"]
+
+logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 30.0
 _LIST_KEYS = ("transactions", "result")
@@ -37,7 +40,9 @@ def _rows_from_value(value: Any) -> list[Any]:
 def _extract_rows(result: Any) -> list[Any]:
     texts = [block.text for block in result.content if getattr(block, "type", None) == "text"]
     if result.is_error:
-        raise SourceError(f"MCP tool failed: {' '.join(texts) or 'unknown error'}")
+        # The remote text can carry raw statement data: log it, keep it out of the error.
+        logger.debug("MCP tool error text: %s", " ".join(texts))
+        raise SourceError("MCP tool reported an error (details at DEBUG log level)")
     if result.structured_content is not None:
         return _rows_from_value(result.structured_content)
     rows: list[Any] = []
@@ -45,7 +50,7 @@ def _extract_rows(result: Any) -> list[Any]:
         try:
             rows.extend(_rows_from_value(json.loads(text)))
         except json.JSONDecodeError as exc:
-            raise SourceError(f"MCP tool returned non-JSON text: {text[:80]!r}") from exc
+            raise SourceError("MCP tool returned non-JSON text") from exc
     return rows
 
 
@@ -95,10 +100,11 @@ class McpSource:
             raise
         except Exception as exc:  # transport, protocol, timeout, tool-not-found
             raise SourceError(f"MCP call to {self.tool!r} failed: {exc}") from exc
+        ids = IdDisambiguator()
         for row in rows:
             try:
                 if not isinstance(row, Mapping):
                     raise ValueError("row is not an object")
-                yield row_to_transaction(row, self.columns, self.name)
+                yield row_to_transaction(row, self.columns, self.name, ids=ids)
             except ValueError:
                 self.skipped += 1

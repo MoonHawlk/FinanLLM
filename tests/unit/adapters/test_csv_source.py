@@ -54,3 +54,39 @@ def test_invalid_rows_are_skipped_and_counted(tmp_path: Path) -> None:
     assert source.skipped == 3
     list(source.read())
     assert source.skipped == 3  # reset on each read, not accumulated
+
+
+def _write_duplicates(tmp_path: Path) -> Path:
+    path = tmp_path / "dups.csv"
+    path.write_text(
+        "Data;Valor;Descrição\n05/03/2024;-15,90;UBER *TRIP\n05/03/2024;-15,90;UBER *TRIP\n"
+        "05/03/2024;-4,40;Metro\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_identical_rows_without_id_column_keep_distinct_ids(tmp_path: Path) -> None:
+    source = CsvSource(_write_duplicates(tmp_path), sep=";", decimal=",")
+    first = [tx.id for tx in source.read()]
+    assert len(first) == 3
+    assert len(set(first)) == 3
+    assert [tx.id for tx in source.read()] == first  # stable across reads
+
+
+def test_reingesting_a_file_with_identical_rows_adds_nothing(tmp_path: Path) -> None:
+    from finanllm.adapters.repository.memory import InMemoryRepository
+    from finanllm.services import IngestionService
+
+    source = CsvSource(_write_duplicates(tmp_path), sep=";", decimal=",")
+    service = IngestionService(InMemoryRepository())
+    assert service.ingest(source).added == 3
+    assert service.ingest(source).added == 0
+
+
+def test_wrong_decimal_mark_skips_rows_instead_of_scaling_them(tmp_path: Path) -> None:
+    path = tmp_path / "dot.csv"
+    path.write_text("Data,Valor,Descrição\n2024-01-01,-1467.52,Aluguel\n", encoding="utf-8")
+    source = CsvSource(path, sep=",", decimal=",", columns=CsvColumns(category=None, id=None))
+    assert list(source.read()) == []
+    assert source.skipped == 1

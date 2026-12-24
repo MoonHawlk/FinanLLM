@@ -114,3 +114,15 @@ def test_missing_extra_names_install_hint(monkeypatch: pytest.MonkeyPatch) -> No
 def test_missing_host_without_factory_is_source_error() -> None:
     with pytest.raises(SourceError, match="host"):
         list(DatabricksSource("q").read())
+
+
+def test_identical_rows_without_id_keep_distinct_stable_ids() -> None:
+    row: tuple[Any, ...] = (datetime.date(2024, 5, 1), "-15.90", "UBER *TRIP", None, None)
+
+    def factory() -> FakeConnection:
+        return FakeConnection(FakeCursor([row, row]))
+
+    source = DatabricksSource("q", connection_factory=factory)
+    first = [tx.id for tx in source.read()]
+    assert len(set(first)) == 2
+    assert [tx.id for tx in source.read()] == first

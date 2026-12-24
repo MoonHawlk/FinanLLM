@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from finanllm.adapters.sources._mapping import CsvColumns, row_to_transaction
+from finanllm.adapters.sources._mapping import CsvColumns, IdDisambiguator, row_to_transaction
 from finanllm.domain import Transaction
 from finanllm.errors import MissingExtraError, SourceError
 
@@ -55,9 +55,12 @@ class DatabricksSource:
         except Exception as exc:
             raise SourceError(f"cannot connect to Databricks: {exc}") from exc
         cursor = None
+        ids = IdDisambiguator()
         try:
             cursor = connection.cursor()
             cursor.execute(self.query)
+            if cursor.description is None:
+                raise SourceError("Databricks query returned no result set")
             names = [col[0] for col in cursor.description]
             for required in (self.columns.date, self.columns.amount, self.columns.description):
                 if required not in names:
@@ -66,7 +69,10 @@ class DatabricksSource:
                 for values in batch:
                     try:
                         yield row_to_transaction(
-                            dict(zip(names, values, strict=False)), self.columns, self.name
+                            dict(zip(names, values, strict=False)),
+                            self.columns,
+                            self.name,
+                            ids=ids,
                         )
                     except ValueError:
                         self.skipped += 1

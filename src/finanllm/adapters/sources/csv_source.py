@@ -4,7 +4,7 @@ import csv
 from collections.abc import Iterator
 from pathlib import Path
 
-from finanllm.adapters.sources._mapping import CsvColumns, row_to_transaction
+from finanllm.adapters.sources._mapping import CsvColumns, IdDisambiguator, row_to_transaction
 from finanllm.domain import Transaction
 from finanllm.errors import SourceError
 
@@ -31,6 +31,7 @@ class CsvSource:
 
     def read(self) -> Iterator[Transaction]:
         self.skipped = 0
+        ids = IdDisambiguator()
         try:
             with self.path.open(encoding=self.encoding, newline="") as handle:
                 reader = csv.DictReader(handle, delimiter=self.sep)
@@ -40,7 +41,9 @@ class CsvSource:
                         raise SourceError(f"{self.path}: missing required column {required!r}")
                 for row in reader:
                     try:
-                        yield row_to_transaction(row, self.columns, self.name, self.decimal)
+                        yield row_to_transaction(
+                            row, self.columns, self.name, self.decimal, ids=ids
+                        )
                     except ValueError:
                         self.skipped += 1
         except (OSError, UnicodeDecodeError, csv.Error) as exc:
