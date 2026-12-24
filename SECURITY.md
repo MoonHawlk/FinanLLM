@@ -27,7 +27,7 @@ preferred real provider.
   and ids stay in the process. The MCP server is a separate path: its tools return data to the
   connected agent, whose model may be remote (`list_transactions`: id, date, amount, redacted
   description, category, source; `classify_transaction`: category, confidence and rationale;
-  `ingest_csv` (opt-in): counts; the other tools: summaries and aggregates). PII redaction is
+  `ingest_csv` (opt-in): read, added, classified and skipped counts; the other tools: summaries and aggregates). PII redaction is
   on by default; `FINANLLM_REDACT_PII=false` disables it. The same redaction applies to MCP
   tool output (`FINANLLM_MCP_REDACT_OUTPUT=true` by default): `list_transactions` masks the
   description, the free-text `source` and any id that is not a derived hash.
@@ -51,9 +51,11 @@ preferred real provider.
   default loopback bind or put a reverse proxy with authentication in front of them.
   `POST /redact` is open on purpose: it is pure (returns the text a model would receive) and
   touches no stored data. The API and the dashboard answer `400 Invalid host header` when the
-  `Host` header is not in `FINANLLM_ALLOWED_HOSTS` (default `["127.0.0.1","localhost"]`), which
-  blocks DNS-rebinding pages from reading the GET routes. Bound to a non-loopback host, the CLI
-  warns and tells you to add the client hostname to that list.
+  `Host` header is not in `FINANLLM_ALLOWED_HOSTS` (default `["127.0.0.1","localhost"]`; `*` and
+  `*.example.com` wildcards are accepted), which blocks DNS-rebinding pages from reading the GET
+  routes. Behind a reverse proxy, add the proxy's public host name to that list. IPv6 loopback
+  (`[::1]`) is not in the default list: bind to `127.0.0.1`. Bound to a non-loopback host, the CLI
+  prints a WARNING and a NOTE that tells you to add the client host name to that list.
 - **S5 Prompt-injection containment.** Descriptions are wrapped in a `<transactions>` block (each
   collapsed to one line with `<`/`>` replaced, so the delimiter cannot be forged) and the system
   prompt states they are untrusted data. Output is schema-constrained and validated
@@ -76,7 +78,8 @@ preferred real provider.
   versions keyed it on unredacted text, so it may hold PII, and it is never read again.
 - MCP clients (models) do receive amounts, dates and categories: analysis needs them.
 - The API's GET routes return raw, unredacted data to any HTTP client that reaches them (no API
-  key on GET); keep the loopback bind or put a reverse proxy with authentication in front.
+  key on GET); keep the loopback bind or put a reverse proxy with authentication in front (and
+  add its public host name to `FINANLLM_ALLOWED_HOSTS`).
 - With a remote provider, redacted descriptions are still processed by that third party.
 - Prompt-injection containment reduces but cannot eliminate misclassification by a hostile description.
 - The API key is a single shared secret; there is no per-user authentication, rate limiting or TLS.

@@ -1,6 +1,6 @@
 # FinanLLM
 
-LLM-assisted personal finance analytics. A Streamlit proof of concept, refactored into a tested ports-and-adapters Python package: ingest bank data, classify transactions with a local open-source model (models see only redacted descriptions), and explore the balance in a multi-page dashboard, a REST API, an MCP server or an executive PDF.
+LLM-assisted personal finance analytics. A Streamlit proof of concept, refactored into a tested ports-and-adapters Python package: ingest bank data, classify transactions with a local open-source model (the classifier sends only redacted descriptions), and explore the balance in a multi-page dashboard, a REST API, an MCP server or an executive PDF.
 
 [![CI](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -61,7 +61,7 @@ Only `bootstrap` imports adapters. Front ends never do.
 5. Run `uv run finanllm dashboard`.
 6. Open <http://127.0.0.1:8050> in a browser.
 
-`uv sync --all-extras` installs everything (about 307 MB).
+`uv sync --all-extras` installs everything (about 308 MB).
 
 The default source is the bundled sample CSV and the default provider is the offline `fake` classifier. No network is needed. Run `uv run finanllm --help` for all commands: `ingest`, `classify`, `eval`, `dashboard`, `api`, `mcp`, `report`, `stream-demo`.
 
@@ -71,13 +71,13 @@ The core installs `pydantic`, `pydantic-settings`, `typer` and `httpx`. Add extr
 
 | Install (extras) | Packages | Size |
 |---|---:|---:|
-| core | 22 | 20 MB |
+| core | 22 | 19 MB |
 | `api` + `pdf` + `ofx` (api image) | 35 | 63 MB |
 | `mcp` + `ofx` (mcp image) | 48 | 64 MB |
-| `ui` + `pdf` + `ofx` (dashboard image) | 53 | 146 MB |
-| `all` | 90 | 307 MB |
+| `ui` + `pdf` + `ofx` (dashboard image) | 53 | 147 MB |
+| `all` | 90 | 308 MB |
 
-Installed `site-packages` measured with uv on Windows on 2026-12-23. Package counts rechecked on 2026-12-24, after `waitress` joined the `ui` extra.
+Installed `site-packages` (`uv sync --frozen --no-dev --no-editable`), measured on Windows on 2026-12-24.
 
 ## Docker
 
@@ -128,7 +128,7 @@ Every setting is listed in `.env.example`; copy it to `.env`.
 - Remote LLMs (Claude, or Ollama on another machine) are off unless `FINANLLM_ALLOW_REMOTE_LLM=true`.
 - The MCP server is least-privilege: `ingest_csv` is not even listed unless enabled, and then it reads one directory only.
 - `POST /transactions` and `POST /classify` require the API key when `FINANLLM_API_KEY` is set; `POST /redact` stays open because it is pure and touches no stored data. GET routes have no key.
-- Services bind to localhost by default. The API and the dashboard reject a `Host` header that is not in `FINANLLM_ALLOWED_HOSTS` (DNS-rebinding guard).
+- Services bind to localhost by default. The API and the dashboard answer `400 Invalid host header` to a `Host` header that is not in `FINANLLM_ALLOWED_HOSTS` (DNS-rebinding guard); behind a reverse proxy, add its public host name to that list.
 
 Details: [SECURITY.md](SECURITY.md).
 
@@ -144,7 +144,7 @@ Ollama and Claude have not been evaluated yet (no local model or API key was ava
 
 ## Tests
 
-`uv run pytest`: 755 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 793 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -172,7 +172,7 @@ src/finanllm/
 
 ## Built with agents
 
-The refactor from a Streamlit proof of concept was written as a spec, then a task plan (both linked above). One coding agent implemented each task and a separate reviewer agent checked it. Implementers ran the full gate (tests, ruff, mypy, import-linter) before each commit, and CI runs it on every push and pull request. A human set the goals and made the decisions.
+The refactor from a Streamlit proof of concept was written as a spec, then a task plan (both linked above). One coding agent implemented each task and a separate reviewer agent checked it. Implementers were required to run the full gate (tests, ruff, mypy and, once the contracts existed, import-linter) before each commit, and CI runs it on every push and pull request. A human set the goals and made the decisions.
 
 ## License
 
