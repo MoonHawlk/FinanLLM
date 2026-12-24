@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
@@ -282,6 +283,34 @@ def test_cli_commands_exist(nodes: list[Node]) -> None:
     }
     assert used
     assert sorted(used - known) == []
+
+
+ROOT_FILES = re.compile(
+    r"(?<![\w/.-])(pyproject\.toml|Dockerfile|docker-compose\.yml|dashboard\.toml|\.env\.example"
+    r"|uv\.lock|README\.md|SECURITY\.md|AGENTS\.md)(?![\w.-])"
+)
+
+
+def test_cited_root_files_exist(html: str) -> None:
+    cited = set(ROOT_FILES.findall(html))
+    assert {"pyproject.toml", "Dockerfile", "docker-compose.yml"} <= cited
+    assert sorted(f for f in cited if not (ROOT / f).is_file()) == []
+
+
+def test_cli_flags_exist(nodes: list[Node]) -> None:
+    group = typer.main.get_command(cli_app)
+    flags = {"--help"}
+    for command in group.commands.values():  # type: ignore[attr-defined]
+        for param in command.params:
+            flags.update(o for o in (*param.opts, *param.secondary_opts) if o.startswith("--"))
+    used = {
+        flag
+        for n in nodes
+        if n.tag == "code" and re.search(r"\bfinanllm [a-z]", n.text())
+        for flag in re.findall(r"(?<!\S)--[a-z][a-z-]*", n.text().rsplit("finanllm ", 1)[1])
+    }
+    assert used
+    assert sorted(used - flags) == []
 
 
 def test_environment_variables_are_real_settings(html: str) -> None:

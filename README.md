@@ -115,10 +115,10 @@ Copy `.env.example` for every setting.
 ## Security
 
 - PII (CPF, CNPJ, e-mail, phone, long numbers) is redacted before any LLM call and in MCP outputs.
-- Only the description reaches a model. Amounts and dates stay in the process.
+- The classifier sends only the redacted description to a model; amounts and dates stay in the process. MCP tools return transaction data to the connected agent (descriptions redacted).
 - Remote LLMs are off unless `FINANLLM_ALLOW_REMOTE_LLM=true`.
 - The MCP server is least-privilege: ingest is disabled by default and limited to one directory.
-- API POST routes accept an API key (`FINANLLM_API_KEY`). Services bind to localhost by default.
+- API POST routes accept an API key (`FINANLLM_API_KEY`); `POST /redact` stays open because it is pure and touches no stored data. Services bind to localhost by default.
 
 Details: [SECURITY.md](SECURITY.md).
 
@@ -134,7 +134,7 @@ Run the same command with `--provider ollama` to compare a real model.
 
 ## Tests
 
-`uv run pytest`: 548 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 550 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -155,7 +155,7 @@ src/finanllm/
 
 ## Documentation
 
-- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements).
+- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements). The section links work when the manual is served (`uv run finanllm api`, then `/manual`) or published on GitHub Pages; GitHub's file view shows the HTML source.
 - [SECURITY.md](SECURITY.md)
 - [AGENTS.md](AGENTS.md): guide for coding agents
 - [Design spec](docs/superpowers/specs/2026-12-23-modular-architecture-design.md) and [plan](docs/superpowers/plans/2026-12-23-modular-architecture.md)

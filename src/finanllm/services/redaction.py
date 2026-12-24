@@ -1,8 +1,8 @@
 """PII redaction applied to every text that leaves the process towards an LLM (spec S1).
 
 Patterns run from most to least specific (CNPJ, CPF, e-mail, card, phone, long digit runs) so the
-specific marker wins. Dates (``dd/mm``) and times (``hh:mm``) never match: no pattern fires on
-digit runs shorter than 6.
+specific marker wins. Dates (``dd/mm``) and times (``hh:mm``) never match: the phone pattern needs
+at least 9 digits, the others 11 or more digits or a run of 6+ contiguous digits.
 
 Known limits: person names are NOT redacted (the statement line type and merchant are needed
 to classify); free-text addresses, 4-5 digit numbers and non-Brazilian identifiers are left as is.

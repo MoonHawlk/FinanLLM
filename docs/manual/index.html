@@ -183,6 +183,7 @@ aside.note .adv-label::before { content: "\2139"; }
 .procedure ol { padding-left: 1.6em; margin: 8px 0; }
 .procedure ol > li { margin: 6px 0; padding-left: 4px; }
 .procedure ol > li::marker { font-family: var(--font-mono); font-weight: 700; }
+.procedure ul.values { margin: 4px 0; padding-left: 1.2em; list-style: square; }
 .result { display: block; color: var(--ink-secondary); font-size: 0.88rem; }
 
 /* ------------------------------------------------------------------ checklists */
@@ -230,9 +231,9 @@ body.no-mermaid .diagram-canvas { display: none; }
 #panel {
   position: fixed; top: 53px; right: 0; bottom: 0; width: min(var(--panel-width), 100vw); z-index: 40;
   background: var(--surface); border-left: 1px solid var(--axis); box-shadow: -8px 0 24px rgba(0,0,0,0.18);
-  padding: 18px 22px 30px; overflow-y: auto; transform: translateX(105%); transition: transform 0.18s ease;
+  padding: 18px 22px 30px; overflow-y: auto; transform: translateX(105%); transition: transform 0.18s ease, visibility 0.18s; visibility: hidden;
 }
-#panel.open { transform: none; }
+#panel.open { transform: none; visibility: visible; }
 #panel header { display: flex; align-items: start; gap: 10px; }
 #panel header > div { flex: 1; min-width: 0; }
 #panel h3 { margin: 4px 0; flex: 1; }
@@ -364,6 +365,7 @@ dl.glossary dd { margin: 0; }
   <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>A risk to the system or to the correctness of results.</p></aside>
   <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Useful information that makes a step easier or explains it.</p></aside>
   <p>Checklists use the <code>ITEM ........ STATE</code> format. Tick a line when the item is in the stated condition. Your ticks stay in this browser only.</p>
+  <p>Deep links: <code>?node=services</code> opens a component panel, <code>?diagram=flow</code> selects a diagram, <code>?focus=architecture</code> shows one section only, and <code>?run=demos</code> runs the demos.</p>
   <p class="small muted">Commands assume the repository root as the working directory and use <code>uv run</code>. Settings come from environment variables or a <code>.env</code> file (copy <code>.env.example</code>).</p>
 </section>
 
@@ -425,6 +427,15 @@ dl.glossary dd { margin: 0; }
 <section id="architecture" aria-labelledby="architecture-h">
   <h2 id="architecture-h"><span class="num">2</span>Architecture</h2>
   <p class="lead">FinanLLM uses ports and adapters. Select a block in a diagram, or a name in the list under it, to open its responsibilities, key files and patterns. The arrows show allowed imports (layers) or data movement (flow).</p>
+  <noscript>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>JavaScript is off: diagrams, panels, demos and checklists do not run. The components and their key files are listed below.</p></aside>
+    <h3>2.1 Layers and zones</h3>
+    <ul><li><strong>domain</strong> (Back end): <code>src/finanllm/domain/transaction.py</code>, <code>src/finanllm/domain/categories.py</code>, <code>src/finanllm/domain/metrics.py</code>, <code>src/finanllm/domain/filters.py</code></li><li><strong>ports</strong> (Back end): <code>src/finanllm/ports/sources.py</code>, <code>src/finanllm/ports/repository.py</code>, <code>src/finanllm/ports/llm.py</code></li><li><strong>services</strong> (Back end): <code>src/finanllm/services/ingestion.py</code>, <code>src/finanllm/services/classification.py</code>, <code>src/finanllm/services/insights.py</code>, <code>src/finanllm/services/evaluation.py</code>, <code>src/finanllm/services/redaction.py</code></li><li><strong>adapters</strong> (Back end): <code>src/finanllm/adapters/sources</code>, <code>src/finanllm/adapters/llm</code>, <code>src/finanllm/adapters/repository/memory.py</code></li><li><strong>presentation</strong> (Policies): <code>src/finanllm/presentation/tokens.py</code>, <code>src/finanllm/presentation/policies.py</code>, <code>src/finanllm/presentation/presenters.py</code>, <code>src/finanllm/presentation/viewmodels.py</code>, <code>src/finanllm/presentation/themes/light.toml</code></li><li><strong>ui (Dash)</strong> (Front end · delivery): <code>src/finanllm/ui/app.py</code>, <code>src/finanllm/ui/pages.py</code>, <code>src/finanllm/ui/widgets/registry.py</code>, <code>src/finanllm/ui/figures.py</code>, <code>src/finanllm/ui/assets/style.css</code></li><li><strong>reports (PDF)</strong> (Front end): <code>src/finanllm/reports/pdf.py</code></li><li><strong>api (FastAPI)</strong> (Delivery): <code>src/finanllm/api/app.py</code>, <code>src/finanllm/api/deps.py</code>, <code>src/finanllm/api/schemas.py</code></li><li><strong>mcp (server)</strong> (Delivery): <code>src/finanllm/mcp/server.py</code></li><li><strong>cli (Typer)</strong> (Delivery · top layer): <code>src/finanllm/cli.py</code></li><li><strong>bootstrap</strong> (Composition root): <code>src/finanllm/bootstrap.py</code></li><li><strong>config</strong> (Composition root): <code>src/finanllm/config.py</code></li><li><strong>import-linter contracts</strong> (Quality gate): <code>pyproject.toml</code>, <code>tests/unit/ui/test_no_hex_literals.py</code></li></ul>
+    <h3>2.2 Data flow</h3>
+    <ul><li><strong>CSV source</strong> (Source adapter): <code>src/finanllm/adapters/sources/csv_source.py</code>, <code>src/finanllm/adapters/sources/_mapping.py</code></li><li><strong>OFX source</strong> (Source adapter · extra ofx): <code>src/finanllm/adapters/sources/ofx_source.py</code></li><li><strong>Databricks SQL source</strong> (Source adapter · extra databricks): <code>src/finanllm/adapters/sources/databricks_source.py</code></li><li><strong>MCP client source</strong> (Source adapter · extra mcp): <code>src/finanllm/adapters/sources/mcp_source.py</code>, <code>tests/fixtures/mcp_fixture_server.py</code></li><li><strong>Simulated stream / Kafka</strong> (Stream adapter): <code>src/finanllm/adapters/sources/simulated_stream.py</code>, <code>src/finanllm/adapters/sources/kafka_stream.py</code>, <code>tests/unit/adapters/test_streams.py</code></li><li><strong>HTTP push</strong> (Delivery as a source): <code>src/finanllm/api/app.py</code>, <code>src/finanllm/api/schemas.py</code></li><li><strong>IngestionService</strong> (Service): <code>src/finanllm/services/ingestion.py</code></li><li><strong>ClassificationService</strong> (Service): <code>src/finanllm/services/classification.py</code></li><li><strong>redact()</strong> (Service · security control S1): <code>src/finanllm/services/redaction.py</code>, <code>tests/unit/services/test_redaction.py</code></li><li><strong>LLMClient providers</strong> (Adapter): <code>src/finanllm/adapters/llm/ollama.py</code>, <code>src/finanllm/adapters/llm/anthropic.py</code>, <code>src/finanllm/adapters/llm/fake.py</code>, <code>src/finanllm/adapters/llm/_prompt.py</code></li><li><strong>InMemoryRepository</strong> (Adapter): <code>src/finanllm/adapters/repository/memory.py</code>, <code>src/finanllm/ports/repository.py</code></li><li><strong>InsightsService</strong> (Service): <code>src/finanllm/services/insights.py</code></li><li><strong>Presenters</strong> (Policies): <code>src/finanllm/presentation/presenters.py</code>, <code>src/finanllm/presentation/viewmodels.py</code></li><li><strong>Renderers</strong> (Front end): <code>src/finanllm/ui/widgets</code>, <code>src/finanllm/reports/pdf.py</code></li><li><strong>API JSON and MCP tools</strong> (Delivery): <code>src/finanllm/api/app.py</code>, <code>src/finanllm/mcp/server.py</code></li></ul>
+    <h3>2.3 Deployment</h3>
+    <ul><li><strong>finanllm dashboard</strong> (Process): <code>src/finanllm/cli.py</code>, <code>src/finanllm/ui/app.py</code>, <code>dashboard.toml</code></li><li><strong>finanllm api</strong> (Process): <code>src/finanllm/cli.py</code>, <code>src/finanllm/api/app.py</code></li><li><strong>finanllm mcp</strong> (Process): <code>src/finanllm/cli.py</code>, <code>src/finanllm/mcp/server.py</code></li><li><strong>Batch commands</strong> (Process): <code>src/finanllm/cli.py</code>, <code>src/finanllm/services/evaluation.py</code></li><li><strong>Docker target api</strong> (Image): <code>Dockerfile</code></li><li><strong>Docker target dashboard</strong> (Image): <code>Dockerfile</code>, <code>dashboard.toml</code></li><li><strong>Docker target mcp</strong> (Image): <code>Dockerfile</code></li><li><strong>compose service api</strong> (Compose): <code>docker-compose.yml</code></li><li><strong>compose service dashboard</strong> (Compose): <code>docker-compose.yml</code></li><li><strong>compose service ollama</strong> (Compose · profile llm): <code>docker-compose.yml</code></li><li><strong>Ollama on the host</strong> (Open-source model server): <code>src/finanllm/adapters/llm/ollama.py</code></li><li><strong>Claude API</strong> (Remote · opt-in): <code>src/finanllm/adapters/llm/anthropic.py</code>, <code>src/finanllm/bootstrap.py</code></li><li><strong>Agent client</strong> (External): <code>src/finanllm/mcp/server.py</code></li></ul>
+  </noscript>
   <div class="tabs" role="tablist" aria-label="Diagrams">
     <button type="button" class="btn" role="tab" aria-selected="true" aria-controls="fig-layers" id="tab-layers">2.1 Layers and zones</button>
     <button type="button" class="btn" role="tab" aria-selected="false" aria-controls="fig-flow" id="tab-flow">2.2 Data flow</button>
@@ -432,7 +443,7 @@ dl.glossary dd { margin: 0; }
   </div>
 
   <figure class="diagram" id="fig-layers" role="tabpanel" aria-labelledby="tab-layers">
-    <figcaption>2.1 Layers, zones and import contracts</figcaption>
+    <figcaption>2.1 Layers, zones and import contracts (main edges)</figcaption>
     <div class="legend"><span class="z-back">Back end</span><span class="z-pol">Policies</span><span class="z-front">Front end</span><span class="z-del">Delivery</span><span class="z-root">Composition root</span></div>
     <pre class="mermaid-src" hidden>
 flowchart TB
@@ -485,6 +496,7 @@ flowchart TB
 </pre>
     <div class="diagram-canvas" aria-hidden="true"></div>
     <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram needs the pinned Mermaid library from the CDN. It could not load (offline or blocked). Use the component list below; it opens the same panels.</p></aside>
+    <aside class="adv caution diagram-failed" role="note" hidden><p class="adv-label">CAUTION</p><p>Mermaid loaded but this diagram failed to render. Use the component list below and report the error shown in the browser console.</p></aside>
     <p class="small muted">Contracts in <code>pyproject.toml</code>: <em>Domain is a leaf</em>; <em>Layered architecture</em> (cli → api | ui | mcp → reports → bootstrap | presentation → services → ports → domain); <em>Inner layers and consumers never import adapters</em> (only <code>bootstrap</code> may); <em>Reports render view models only</em>.</p>
     <ul class="node-list" aria-label="Components (text view)">
       <li><button type="button" class="node-chip" data-node="domain">domain</button></li>
@@ -547,6 +559,7 @@ flowchart TB
 </pre>
     <div class="diagram-canvas" aria-hidden="true"></div>
     <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram could not load. Use the component list below.</p></aside>
+    <aside class="adv caution diagram-failed" role="note" hidden><p class="adv-label">CAUTION</p><p>Mermaid loaded but this diagram failed to render. Use the component list below and report the error shown in the browser console.</p></aside>
     <ul class="node-list" aria-label="Data-flow steps (text view)">
       <li><button type="button" class="node-chip" data-node="src_csv">CSV</button></li>
       <li><button type="button" class="node-chip" data-node="src_ofx">OFX</button></li>
@@ -593,7 +606,7 @@ flowchart LR
   img_dashboard --> svc_dashboard
   svc_api & svc_dashboard -.->|"provider ollama"| svc_ollama
   run_dashboard & run_api & run_batch -.->|"provider ollama"| local_ollama
-  run_api & run_batch -.->|"only with ALLOW_REMOTE_LLM"| claude
+  run_dashboard & run_api & run_mcp & run_batch -.->|"only with ALLOW_REMOTE_LLM"| claude
   agent -->|stdio| run_mcp
   agent -->|"docker run -i"| img_mcp
   classDef del fill:{{surface}},stroke:{{series-7}},stroke-width:2px,color:{{ink-primary}}
@@ -607,6 +620,7 @@ flowchart LR
 </pre>
     <div class="diagram-canvas" aria-hidden="true"></div>
     <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram could not load. Use the component list below.</p></aside>
+    <aside class="adv caution diagram-failed" role="note" hidden><p class="adv-label">CAUTION</p><p>Mermaid loaded but this diagram failed to render. Use the component list below and report the error shown in the browser console.</p></aside>
     <ul class="node-list" aria-label="Deployment units (text view)">
       <li><button type="button" class="node-chip" data-node="run_dashboard">finanllm dashboard</button></li>
       <li><button type="button" class="node-chip" data-node="run_api">finanllm api</button></li>
@@ -718,9 +732,9 @@ flowchart LR
       <tr class="pattern-row" id="pattern-contract-tests" data-name="Contract tests">
         <td>Contract tests</td>
         <td data-col="where"><code>tests/contract/test_source_contract.py</code></td>
-        <td data-col="problem">Six source adapters must behave the same for the services.</td>
-        <td data-col="why">One parametrized suite runs against every source and asserts valid <code>Transaction</code> objects. A new adapter joins the list and inherits the checks.</td>
-        <td data-col="tradeoff">External systems are replaced by fakes (cursor, consumer, fixture MCP server); real-system behaviour is not covered.</td>
+        <td data-col="problem">Five batch source adapters must behave the same for the services.</td>
+        <td data-col="why">One parametrized suite runs against CSV (twice: the sample and a Brazilian export), OFX, Databricks, the simulated stream and the MCP client, and asserts valid <code>Transaction</code> objects. A new adapter joins the list and inherits the checks.</td>
+        <td data-col="tradeoff">External systems are replaced by fakes (cursor, fixture MCP server); Kafka is covered by unit tests with a fake consumer, not by the contract suite. Real-system behaviour is not covered.</td>
       </tr>
       <tr class="pattern-row" id="pattern-test-double" data-name="Test double (FakeLLM)">
         <td>Test double (FakeLLM and fixtures)</td>
@@ -755,13 +769,14 @@ flowchart LR
   <div class="procedure" id="proc-install">
     <h3><span class="proc-id">NP-1</span>Install</h3>
     <p class="applies">Applies to: a new clone. Needs: Python 3.12 and uv.</p>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (20 MB). <code>uv sync --all-extras</code> installs everything (89 packages, 307 MB) and is what CI uses.</p></aside>
+    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>A plain <code>uv sync</code> removes extras it is not told to keep. Add an extra later with <code>uv sync --inexact --extra &lt;name&gt;</code>.</p></aside>
     <ol>
       <li>Install uv from <code>https://docs.astral.sh/uv/</code>.</li>
       <li>Clone the repository and open its root folder in a terminal.</li>
       <li>Run <code>uv sync --extra ui --extra api --extra pdf</code> for the dashboard, API and PDF.<span class="result">Result: uv creates <code>.venv</code> from <code>uv.lock</code>.</span></li>
       <li>Run <code>uv run finanllm --help</code>.<span class="result">Result: the help lists ingest, classify, eval, dashboard, api, mcp, stream-demo and report.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (20 MB). <code>uv sync --all-extras</code> installs everything (89 packages, 307 MB) and is what CI uses.</p><p>A plain <code>uv sync</code> removes extras it is not told to keep. Add an extra later with <code>uv sync --inexact --extra &lt;name&gt;</code>.</p></aside>
   </div>
 
   <div class="procedure" id="proc-dashboard">
@@ -798,11 +813,11 @@ flowchart LR
 
   <div class="procedure" id="proc-eval">
     <h3><span class="proc-id">NP-5</span>Evaluate a provider</h3>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The golden set has 80 hand-labelled rows. The synthetic sample CSV is not ground truth: its expense labels are near random (D10, ADR 0005).</p></aside>
     <ol>
       <li>Run <code>uv run finanllm eval --provider fake --out reports</code>.<span class="result">Result: accuracy, macro-F1, per-category scores and a confusion matrix print and go to <code>reports</code>.</span></li>
       <li>Add <code>--provider ollama</code> to compare a local model with the baseline in one report.</li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The golden set has 80 hand-labelled rows. The synthetic sample CSV is not ground truth: its expense labels are near random (D10, ADR 0005).</p></aside>
   </div>
 
   <div class="procedure" id="proc-report">
@@ -827,7 +842,8 @@ flowchart LR
     <h3><span class="proc-id">NP-8</span>Run the quality gate</h3>
     <p class="applies">Needs: <code>uv sync --all-extras</code> (dev group included).</p>
     <ol>
-      <li>Run <code>uv run ruff check .</code> and <code>uv run ruff format --check .</code>.</li>
+      <li>Run <code>uv run ruff check .</code>.</li>
+      <li>Run <code>uv run ruff format --check .</code>.</li>
       <li>Run <code>uv run mypy</code>.</li>
       <li>Run <code>uv run lint-imports</code>.<span class="result">Result: 4 contracts kept, 0 broken.</span></li>
       <li>Run <code>uv run pytest</code>.<span class="result">Result: all tests pass and the coverage table prints.</span></li>
@@ -838,17 +854,17 @@ flowchart LR
 <!-- ============================================================== 5 INTEGRATION PROCEDURES -->
 <section id="procedures-integration" aria-labelledby="pi-h">
   <h2 id="pi-h"><span class="num">5</span>Integration procedures</h2>
-  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The repository is in memory (ADR 0001, debt T4). <code>finanllm ingest</code> reads, classifies and reports counts, but nothing persists. To show a source in the dashboard or API, set <code>FINANLLM_SOURCE</code> and start that server.</p></aside>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The repository is in memory (ADR 0001, debt T4). <code>finanllm ingest</code> reads, classifies and reports counts, but nothing persists except the prediction cache (<code>.cache/predictions.json</code>). To show a source in the dashboard or API, set <code>FINANLLM_SOURCE</code> and start that server.</p></aside>
 
   <div class="procedure" id="proc-csv">
     <h3><span class="proc-id">IP-1</span>CSV file</h3>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Default columns are <code>Data</code>, <code>Valor</code>, <code>Descrição</code>, <code>Categoria</code> and optional <code>ID</code>. A UTF-8 BOM is accepted. Rows without an id get a deterministic hash, so a second load adds nothing.</p></aside>
     <ol>
       <li>Copy <code>.env.example</code> to <code>.env</code>.</li>
       <li>Set <code>FINANLLM_CSV_PATH</code> to your file.</li>
-      <li>Set <code>FINANLLM_CSV_SEP=;</code> and <code>FINANLLM_CSV_DECIMAL=,</code> for a Brazilian bank export.</li>
+      <li>Set these values for a Brazilian bank export:<ul class="values"><li><code>FINANLLM_CSV_SEP=;</code></li><li><code>FINANLLM_CSV_DECIMAL=,</code></li></ul></li>
       <li>Run <code>uv run finanllm ingest --source csv</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Default columns are <code>Data</code>, <code>Valor</code>, <code>Descrição</code>, <code>Categoria</code> and optional <code>ID</code>. A UTF-8 BOM is accepted. Rows without an id get a deterministic hash, so a second load adds nothing.</p></aside>
   </div>
 
   <div class="procedure" id="proc-ofx">
@@ -857,26 +873,26 @@ flowchart LR
       <li>Run <code>uv sync --inexact --extra ofx</code>.</li>
       <li>Put the <code>.ofx</code> files in one folder.</li>
       <li>Run <code>uv run finanllm ingest --source ofx --path extratos</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
-      <li>Set <code>FINANLLM_SOURCE=ofx</code> and <code>FINANLLM_OFX_PATH</code> to use the folder in the dashboard.</li>
+      <li>Set these values to use the folder in the dashboard:<ul class="values"><li><code>FINANLLM_SOURCE=ofx</code></li><li><code>FINANLLM_OFX_PATH</code></li></ul></li>
     </ol>
   </div>
 
   <div class="procedure" id="proc-databricks">
     <h3><span class="proc-id">IP-3</span>Databricks SQL</h3>
     <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>The token gives access to your workspace. Keep it in <code>.env</code> only. Never commit it or paste it into a ticket.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Optional columns <code>category</code> and <code>id</code> are used when present. Tests use a fake cursor; no test touches a real workspace.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra databricks</code>.</li>
-      <li>Set <code>FINANLLM_DATABRICKS_HOST</code>, <code>FINANLLM_DATABRICKS_HTTP_PATH</code> and <code>FINANLLM_DATABRICKS_TOKEN</code> in <code>.env</code>.</li>
+      <li>Set these values in <code>.env</code>:<ul class="values"><li><code>FINANLLM_DATABRICKS_HOST</code></li><li><code>FINANLLM_DATABRICKS_HTTP_PATH</code></li><li><code>FINANLLM_DATABRICKS_TOKEN</code></li></ul></li>
       <li>Set <code>FINANLLM_DATABRICKS_QUERY</code> to a query that returns date, amount and description columns.</li>
       <li>Set <code>FINANLLM_SOURCE=databricks</code>.</li>
       <li>Run <code>uv run finanllm ingest</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Optional columns <code>category</code> and <code>id</code> are used when present. Tests use a fake cursor; no test touches a real workspace.</p></aside>
   </div>
 
   <div class="procedure" id="proc-mcp-desktop">
     <h3><span class="proc-id">IP-4</span>MCP server in Claude Desktop</h3>
-    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The agent receives amounts, dates and categories. Descriptions are redacted by default (<code>FINANLLM_MCP_REDACT_OUTPUT=true</code>). Keep <code>ingest_csv</code> disabled unless you need it.</p></aside>
+    <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Tool results leave your machine to the agent's model provider. <code>list_transactions</code> returns id, date, amount, category, source and the description (redacted by default, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code>). Keep <code>ingest_csv</code> disabled unless you need it.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Open <code>%APPDATA%\Claude\claude_desktop_config.json</code> in a text editor.</li>
@@ -898,35 +914,36 @@ flowchart LR
 
   <div class="procedure" id="proc-mcp-code">
     <h3><span class="proc-id">IP-5</span>MCP server in Claude Code</h3>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p><code>list_transactions</code> returns at most <code>FINANLLM_MCP_MAX_ROWS</code> rows (default 500). Tool errors come back as MCP tool errors with a message, never as a stack trace.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Run <code>claude mcp add finanllm -- uv --directory C:/path/to/FinanLLM run --extra mcp finanllm mcp</code>.</li>
       <li>Run <code>claude mcp list</code>.<span class="result">Result: <code>finanllm</code> is listed as connected.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p><code>list_transactions</code> returns at most <code>FINANLLM_MCP_MAX_ROWS</code> rows (default 500). Tool errors come back as MCP tool errors with a message, never as a stack trace.</p></aside>
   </div>
 
   <div class="procedure" id="proc-mcp-client">
     <h3><span class="proc-id">IP-6</span>MCP client (another MCP server as a source)</h3>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Set <code>FINANLLM_MCP_URL</code> instead of the command for a streamable HTTP server. Set exactly one of the two.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Set <code>FINANLLM_SOURCE=mcp</code> in <code>.env</code>.</li>
-      <li>Set <code>FINANLLM_MCP_COMMAND=python</code> and <code>FINANLLM_MCP_ARGS=["tests/fixtures/mcp_fixture_server.py"]</code> to try the fixture server.</li>
+      <li>Set these values to try the fixture server:<ul class="values"><li><code>FINANLLM_MCP_COMMAND=python</code></li><li><code>FINANLLM_MCP_ARGS=["tests/fixtures/mcp_fixture_server.py"]</code></li></ul></li>
       <li>Set <code>FINANLLM_MCP_TOOL</code> to the tool that returns transactions.</li>
       <li>Run <code>uv run finanllm ingest</code>.<span class="result">Result: <code>read=3</code> for the fixture server.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Set <code>FINANLLM_MCP_URL</code> instead of the command for a streamable HTTP server. Set exactly one of the two.</p></aside>
   </div>
 
   <div class="procedure" id="proc-kafka">
     <h3><span class="proc-id">IP-7</span>Kafka topic</h3>
+    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The consumer starts at the latest offset. Messages sent before the dashboard starts are not read. Malformed messages are skipped and counted.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra kafka --extra ui</code>.</li>
-      <li>Set <code>FINANLLM_SOURCE=kafka</code>, <code>FINANLLM_KAFKA_BOOTSTRAP_SERVERS</code> and <code>FINANLLM_KAFKA_TOPIC</code> in <code>.env</code>.</li>
-      <li>Run <code>uv run finanllm dashboard</code> and open the Ao vivo page.</li>
+      <li>Set these values in <code>.env</code>:<ul class="values"><li><code>FINANLLM_SOURCE=kafka</code></li><li><code>FINANLLM_KAFKA_BOOTSTRAP_SERVERS</code></li><li><code>FINANLLM_KAFKA_TOPIC</code></li></ul></li>
+      <li>Run <code>uv run finanllm dashboard</code>.</li>
+      <li>Open the Ao vivo page.</li>
       <li>Send JSON messages such as <code>{"date": "2024-05-01", "amount": -12.5, "description": "Padaria"}</code>.<span class="result">Result: new rows appear in the live feed within one refresh.</span></li>
     </ol>
-    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The consumer starts at the latest offset. Messages sent before the dashboard starts are not read. Malformed messages are skipped and counted.</p></aside>
   </div>
 
   <div class="procedure" id="proc-push">
@@ -944,6 +961,7 @@ flowchart LR
 
   <div class="procedure" id="proc-ollama">
     <h3><span class="proc-id">IP-9</span>Ollama (recommended model provider)</h3>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ollama keeps every description on your machine. It is the default recommendation (ADR 0007). No opt-in flag is needed.</p></aside>
     <ol>
       <li>Install Ollama from <code>https://ollama.com</code>.</li>
       <li>Run <code>ollama list</code>.<span class="result">Result: the command answers; the list can be empty.</span></li>
@@ -953,12 +971,12 @@ flowchart LR
       <li>Run <code>uv run finanllm classify "Compra no Posto Shell"</code>.<span class="result">Result: rationale is not "LLM call failed".</span></li>
       <li>Run <code>uv run finanllm eval --provider ollama --provider fake</code> to compare with the baseline.</li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ollama keeps every description on your machine. It is the default recommendation (ADR 0007). No opt-in flag is needed.</p></aside>
   </div>
 
   <div class="procedure" id="proc-claude">
     <h3><span class="proc-id">IP-10</span>Claude (remote provider, opt-in)</h3>
     <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Redacted descriptions leave your machine and a third party processes them. Person names are not redacted. Get the data owner's consent first.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The adapter default model is <code>claude-opus-5-5</code> with low effort and structured JSON output. Set <code>FINANLLM_LLM_MODEL</code> to change it.</p></aside>
     <ol>
       <li>Complete the checklist <a href="#checklist-remote-llm">Before using a remote LLM</a>.</li>
       <li>Run <code>uv sync --inexact --extra anthropic</code>.</li>
@@ -968,24 +986,25 @@ flowchart LR
       <li>Keep <code>FINANLLM_REDACT_PII=true</code>.</li>
       <li>Run <code>uv run finanllm classify "Uber *Trip"</code>.<span class="result">Result: a category with rationale from the model.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The adapter default model is <code>claude-opus-5-5</code> with low effort and structured JSON output. Set <code>FINANLLM_LLM_MODEL</code> to change it.</p></aside>
   </div>
 
   <div class="procedure" id="proc-docker">
     <h3><span class="proc-id">IP-11</span>Docker and compose</h3>
     <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The images were not built on the author's machine (Docker daemon unavailable). Treat the first build as a verification run and report failures.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ports publish on 127.0.0.1 only. The Ollama service has no published port. Images run as a non-root user. The wheel carries this manual as package data, so <code>/manual</code> works in the api image.</p></aside>
     <ol>
-      <li>Start Docker Desktop and wait until the engine runs.</li>
-      <li>Run <code>docker compose up --build</code>.<span class="result">Result: services api and dashboard start.</span></li>
+      <li>Start Docker Desktop.</li>
+      <li>Wait until the engine runs.</li>
+      <li>Set these values in the <code>.env</code> next to <code>docker-compose.yml</code> to use a local model:<ul class="values"><li><code>FINANLLM_LLM_PROVIDER=ollama</code></li><li><code>FINANLLM_LLM_MODEL=llama3.1</code></li><li><code>FINANLLM_OLLAMA_HOST=http://ollama:11434</code></li></ul></li>
+      <li>Run <code>docker compose up -d --build</code> for the offline fake provider (skip step 3).<span class="result">Result: services api and dashboard run.</span></li>
+      <li>Run <code>docker compose --profile llm up -d --build</code> to use the local Ollama service instead.</li>
+      <li>Run <code>docker compose --profile llm exec ollama ollama pull llama3.1</code> once.</li>
+      <li>Run <code>docker compose --profile llm restart api dashboard</code>.<span class="result">Result: classifications show model rationales, not "LLM call failed".</span></li>
       <li>Open <code>http://127.0.0.1:8050</code> for the dashboard.</li>
       <li>Open <code>http://127.0.0.1:8000/manual</code> for this manual.</li>
-      <li>Run <code>docker compose --profile llm up --build</code> to add a local Ollama service.</li>
-      <li>Run <code>docker compose --profile llm exec ollama ollama pull llama3.1</code> once.</li>
-      <li>Set <code>FINANLLM_LLM_PROVIDER=ollama</code> and <code>FINANLLM_LLM_MODEL=llama3.1</code> in the <code>.env</code> next to the compose file.</li>
       <li>Run <code>docker build --target mcp -t finanllm-mcp .</code> for the MCP image.</li>
       <li>Use <code>docker run -i --rm finanllm-mcp</code> as the MCP command in the agent client.</li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ports publish on 127.0.0.1 only. The Ollama service has no published port. Images run as a non-root user. The wheel carries this manual as package data, so <code>/manual</code> works in the api image.</p></aside>
   </div>
 </section>
 
@@ -1123,7 +1142,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
       <div class="demo-out" aria-live="polite"></div>
     </div>
   </div>
-  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Dates and times (<code>12/04 03:01</code>) stay readable: no redaction pattern matches digit runs shorter than six. The classifier also needs the merchant words, so person names are not masked.</p></aside>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Dates and times (<code>12/04 03:01</code>) stay readable: the phone pattern needs at least 9 digits, the others 11 or more digits or a run of 6+ contiguous digits. An 8-digit number such as <code>1234-5678</code> is not masked. The classifier also needs the merchant words, so person names are not masked.</p></aside>
 </section>
 
 <!-- ============================================================== 9 DECISIONS -->
@@ -1152,7 +1171,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <h4>Context</h4>
     <p>The proof of concept had no functions and mixed I/O with rules (D1, D6). The project must show many integrations without touching its core.</p>
     <h4>Decision</h4>
-    <p><code>domain</code> imports nothing from the project; <code>services</code> import <code>domain</code> and <code>ports</code>; delivery layers never import adapters. <code>bootstrap</code> is the only module that wires adapters; that edge is the one listed in <code>ignored_imports</code>. Four import-linter contracts enforce the rule in CI.</p>
+    <p><code>domain</code> imports nothing from the project; <code>services</code> import <code>domain</code> and <code>ports</code>; delivery layers never import adapters. <code>bootstrap</code> is the only module that wires adapters; that edge is the one in the adapters contract's <code>ignored_imports</code>. Four import-linter contracts enforce the rule in CI.</p>
     <h4>Consequences</h4>
     <ul>
       <li>Every adapter is testable alone with fakes; services have no I/O.</li>
@@ -1187,7 +1206,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <ul>
       <li>Approach A can start from an API that already exists and is tested.</li>
       <li>Two server processes (debt T6); mounting Dash under FastAPI is on the backlog.</li>
-      <li>POST routes need an API key when configured (S4).</li>
+      <li><code>POST /transactions</code> and <code>POST /classify</code> need an API key when configured (S4). <code>POST /redact</code> stays open: it is pure and touches no stored data.</li>
     </ul>
   </details>
 
@@ -1227,7 +1246,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <h4>Context</h4>
     <p>Bank descriptions can carry CPF, e-mails, phones and account numbers. The author asked that models see only what they need and that open-source models come first.</p>
     <h4>Decision</h4>
-    <p>Only the redacted description reaches any model; amounts, dates and ids never leave the process. Ollama (local, open weights) is the recommended provider and is listed first. Claude is supported but refused unless <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</p>
+    <p>On the classifier path, only the redacted description reaches a model; amounts, dates and ids stay in the process. MCP tools are a separate path: they return data to the connected agent, which may run on a remote model provider (<code>list_transactions</code>: id, date, amount, redacted description, category, source; the other tools: summaries and aggregates). Ollama (local, open weights) is the recommended provider and is listed first. Claude is supported but refused unless <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</p>
     <h4>Consequences</h4>
     <ul>
       <li>Safe defaults: a fresh install cannot send data to a third party.</li>
@@ -1270,11 +1289,11 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   <table>
     <thead><tr><th>Id</th><th>Control</th><th>Setting (secure default)</th><th>Code and evidence</th></tr></thead>
     <tbody>
-      <tr id="security-s1"><td><strong>S1</strong></td><td>Data minimization: only the description goes to a model, after redaction of CNPJ, CPF, e-mail, card, phone and runs of 6+ digits. The same redaction applies to MCP outputs.</td><td><code>FINANLLM_REDACT_PII=true</code>, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code></td><td><code>src/finanllm/services/redaction.py</code>; <code>tests/unit/services/test_redaction.py</code></td></tr>
+      <tr id="security-s1"><td><strong>S1</strong></td><td>Data minimization. Classifier path: only the description goes to a model, after redaction of CNPJ, CPF, e-mail, card, phone and runs of 6+ digits; amounts, dates and ids stay in the process. MCP path: tools return data to the connected agent, which may be a remote model; <code>list_transactions</code> returns id, date, amount, redacted description, category and source, the other tools return summaries and aggregates.</td><td><code>FINANLLM_REDACT_PII=true</code>, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code></td><td><code>src/finanllm/services/redaction.py</code>; <code>tests/unit/services/test_redaction.py</code></td></tr>
       <tr id="security-s2"><td><strong>S2</strong></td><td>Remote LLMs are opt-in: the factory refuses <code>anthropic</code> with a <code>ConfigError</code>.</td><td><code>FINANLLM_ALLOW_REMOTE_LLM=false</code></td><td><code>build_llm</code> in <code>src/finanllm/bootstrap.py</code>; <code>tests/integration/test_bootstrap.py</code></td></tr>
       <tr id="security-s3"><td><strong>S3</strong></td><td>Least-privilege MCP: read-only tools; <code>ingest_csv</code> off; relative paths inside one directory; rows capped; description length capped at 500.</td><td><code>FINANLLM_MCP_ALLOW_INGEST=false</code>, <code>FINANLLM_INGEST_DIR=data</code>, <code>FINANLLM_MCP_MAX_ROWS=500</code></td><td><code>src/finanllm/mcp/server.py</code>; <code>tests/integration/test_mcp_server.py</code></td></tr>
       <tr id="security-s4"><td><strong>S4</strong></td><td>API: loopback bind; POST routes need <code>X-API-Key</code> when a key is set (constant-time compare, 401 otherwise). <code>POST /redact</code> stays open: it reads and stores no data.</td><td><code>FINANLLM_API_HOST=127.0.0.1</code>, <code>FINANLLM_API_KEY</code> (unset)</td><td><code>src/finanllm/api/deps.py</code>; <code>tests/integration/test_api.py</code>, <code>tests/integration/test_api_manual.py</code></td></tr>
-      <tr id="security-s5"><td><strong>S5</strong></td><td>Prompt-injection containment: descriptions sit in a delimited block with <code>&lt;</code> and <code>&gt;</code> escaped; output is schema-constrained to the allowed categories.</td><td>Always on</td><td><code>src/finanllm/adapters/llm/_prompt.py</code>; <code>tests/unit/adapters/test_prompt.py</code></td></tr>
+      <tr id="security-s5"><td><strong>S5</strong></td><td>Prompt-injection containment: descriptions sit in a delimited block, collapsed to one line, with <code>&lt;</code> and <code>&gt;</code> replaced by ‹ and ›; output is schema-constrained to the allowed categories.</td><td>Always on</td><td><code>src/finanllm/adapters/llm/_prompt.py</code>; <code>tests/unit/adapters/test_prompt.py</code></td></tr>
       <tr id="security-s6"><td><strong>S6</strong></td><td>Secrets only from the environment or <code>.env</code> as <code>SecretStr</code>; never logged or shown in <code>repr</code>; <code>.env</code> is git-ignored.</td><td><code>FINANLLM_API_KEY</code>, <code>FINANLLM_ANTHROPIC_API_KEY</code>, <code>FINANLLM_DATABRICKS_TOKEN</code></td><td><code>src/finanllm/config.py</code>; <code>tests/unit/test_config.py</code></td></tr>
     </tbody>
   </table>
@@ -1333,7 +1352,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   <h2 id="imp-h"><span class="num">12</span>Improvements report (verified)</h2>
   <p class="lead">Only facts measured on 2026-12-23 on the author's Windows machine. Commits are on <code>feat/arquitetura-modular</code> (<code>git log main..HEAD</code>).</p>
   <div class="kpis">
-    <div class="kpi"><div class="v">548</div><div class="k">tests passing (<code>uv run pytest</code>)</div></div>
+    <div class="kpi"><div class="v">550</div><div class="k">tests passing (<code>uv run pytest</code>)</div></div>
     <div class="kpi"><div class="v">98 %</div><div class="k">line coverage of <code>finanllm</code></div></div>
     <div class="kpi"><div class="v">0.812</div><div class="k">fake-provider accuracy, golden set n = 80</div></div>
     <div class="kpi"><div class="v">0.784</div><div class="k">fake-provider macro-F1</div></div>
@@ -1368,9 +1387,9 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <tbody>
       <tr><td>§12 Security: models see only what they need</td><td>Controls S1–S6, <code>SECURITY.md</code>, <a href="#adr-0007">ADR 0007</a>.</td><td><code>tests/unit/services/test_redaction.py</code>, <code>tests/integration/test_mcp_server.py</code>; 0341f44, 49c0fda</td><td><span class="status done">Done</span></td></tr>
       <tr><td>§12 Open-source models first</td><td>Ollama first in CLI help, docs and compose profile; Claude opt-in.</td><td><code>src/finanllm/cli.py</code> (<code>Provider</code>); 0341f44, cc7c0a7</td><td><span class="status done">Done</span></td></tr>
-      <tr><td>§13.1 Lean dependencies</td><td>Core of four libraries; every layer and integration is an extra.</td><td>core 22 packages / 20 MB; api+pdf+ofx 35 / 63 MB; mcp+ofx 48 / 64 MB; ui+pdf+ofx 52 / 146 MB; all 89 / 307 MB; <code>tests/unit/test_extras.py</code>; cc7c0a7</td><td><span class="status done">Done</span></td></tr>
-      <tr><td>§13.2 Docker images</td><td>Multi-stage <code>Dockerfile</code> (targets api, dashboard, mcp; non-root) and <code>docker-compose.yml</code> with an <code>llm</code> profile.</td><td>cc7c0a7; files reviewed</td><td><span class="status partial">Written, not built</span></td></tr>
-      <tr><td>§13.3 Repository presentation</td><td>README with badges and screenshots; MIT chosen by the author.</td><td>b04aaaa, 304b4f9</td><td><span class="status partial">GitHub description, topics and LICENSE pending author confirmation</span></td></tr>
+      <tr><td>§13 (D1) Lean dependencies</td><td>Core of four libraries; every layer and integration is an extra.</td><td>core 22 packages / 20 MB; api+pdf+ofx 35 / 63 MB; mcp+ofx 48 / 64 MB; ui+pdf+ofx 52 / 146 MB; all 89 / 307 MB; <code>tests/unit/test_extras.py</code>; cc7c0a7</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§13 (D2) Docker images</td><td>Multi-stage <code>Dockerfile</code> (targets api, dashboard, mcp; non-root) and <code>docker-compose.yml</code> with an <code>llm</code> profile.</td><td>cc7c0a7; files reviewed</td><td><span class="status partial">Written, not built</span></td></tr>
+      <tr><td>§13 (D3) Repository presentation</td><td>README with badges and screenshots; MIT chosen by the author.</td><td>b04aaaa, 304b4f9</td><td><span class="status partial">MIT chosen by the author; LICENSE file and GitHub settings pending (Task 18a)</span></td></tr>
       <tr><td>§14.1 Styling protocol, three zones</td><td><code>presentation</code> package: tokens, themes, policies, view models; no color literals in renderers.</td><td><code>tests/unit/presentation/test_tokens.py</code>, <code>tests/unit/ui/test_no_hex_literals.py</code>; 6cd830a, 4fed8dd</td><td><span class="status done">Done</span></td></tr>
       <tr><td>§14.2 Multi-page dashboard</td><td>Six pages from <code>dashboard.toml</code>, persistent filters, light/dark switch, classifier page.</td><td><code>tests/integration/test_dash_pages.py</code>; f0135f5, 7980e91; <code>docs/assets/dashboard-dark.png</code></td><td><span class="status done">Done</span></td></tr>
       <tr><td>§14.3 PDF executive report</td><td>Dashboard button, <code>GET /report.pdf</code>, <code>finanllm report</code>.</td><td><code>tests/unit/reports/test_pdf.py</code>, <code>tests/integration/test_cli.py</code>; f31f6e6, d507fc3, ba8ce99</td><td><span class="status done">Done</span></td></tr>
@@ -1391,7 +1410,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
 </main>
 </div>
 
-<aside id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" aria-hidden="true">
+<aside id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" aria-hidden="true" inert>
   <header>
     <div>
       <div class="zone" id="panel-zone"></div>
@@ -1426,11 +1445,11 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   "src_ofx": {"title": "OFX source", "zone": "Source adapter · extra ofx", "responsibilities": ["Reads one OFX file or every .ofx file in a folder."], "files": ["src/finanllm/adapters/sources/ofx_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
   "src_dbx": {"title": "Databricks SQL source", "zone": "Source adapter · extra databricks", "responsibilities": ["Runs a configured query and maps rows to transactions in batches.", "Tested with a fake cursor; never against a real workspace in CI."], "files": ["src/finanllm/adapters/sources/databricks_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests", "test-double"]},
   "src_mcp": {"title": "MCP client source", "zone": "Source adapter · extra mcp", "responsibilities": ["Calls a tool on another MCP server (stdio or streamable HTTP) and maps its JSON rows."], "files": ["src/finanllm/adapters/sources/mcp_source.py", "tests/fixtures/mcp_fixture_server.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
-  "src_stream": {"title": "Simulated stream / Kafka", "zone": "Stream adapter", "responsibilities": ["SimulatedStream emits seeded synthetic transactions at an interval.", "KafkaStream consumes JSON messages from a topic (extra kafka); malformed messages are skipped."], "files": ["src/finanllm/adapters/sources/simulated_stream.py", "src/finanllm/adapters/sources/kafka_stream.py"], "patterns": ["strategy", "contract-tests"]},
+  "src_stream": {"title": "Simulated stream / Kafka", "zone": "Stream adapter", "responsibilities": ["SimulatedStream emits seeded synthetic transactions at an interval (in the contract suite).", "KafkaStream consumes JSON messages from a topic (extra kafka); malformed messages are skipped. Unit tests use a fake consumer."], "files": ["src/finanllm/adapters/sources/simulated_stream.py", "src/finanllm/adapters/sources/kafka_stream.py", "tests/unit/adapters/test_streams.py"], "patterns": ["strategy"]},
   "src_push": {"title": "HTTP push", "zone": "Delivery as a source", "responsibilities": ["POST /transactions accepts up to 1000 items per call and feeds ingestion.", "Idempotent: ids already stored are dropped."], "files": ["src/finanllm/api/app.py", "src/finanllm/api/schemas.py"], "patterns": ["anti-corruption-mapping"]},
   "ingestion": {"title": "IngestionService", "zone": "Service", "responsibilities": ["Drops ids already stored and in-batch duplicates before classification (ruling R5).", "Classifies only uncategorized transactions, then stores them.", "Streams flush in batches; an error in a batch is not retried (ruling R6)."], "files": ["src/finanllm/services/ingestion.py"], "patterns": ["ports-and-adapters"]},
   "classification": {"title": "ClassificationService", "zone": "Service", "responsibilities": ["Normalizes descriptions for cache keys and dedupe.", "Cache lookup, then batched model calls (20), validation and one retry.", "Falls back to Não categorizado with the failure reason."], "files": ["src/finanllm/services/classification.py"], "patterns": ["cache-aside", "retry-fallback", "strategy"]},
-  "redaction": {"title": "redact()", "zone": "Service · security control S1", "responsibilities": ["Masks CNPJ, CPF, e-mail, card, phone and runs of 6+ digits before any model call.", "Keeps dates and times; best effort, not anonymization."], "files": ["src/finanllm/services/redaction.py", "tests/unit/services/test_redaction.py"], "patterns": ["retry-fallback"]},
+  "redaction": {"title": "redact()", "zone": "Service · security control S1", "responsibilities": ["Masks CNPJ, CPF, e-mail, card, phone and runs of 6+ digits before any model call.", "Keeps dates and times; best effort, not anonymization."], "files": ["src/finanllm/services/redaction.py", "tests/unit/services/test_redaction.py"], "patterns": []},
   "llm": {"title": "LLMClient providers", "zone": "Adapter", "responsibilities": ["OllamaLLM: local model, JSON-schema format, temperature 0.", "AnthropicLLM: opt-in remote, output_config JSON schema.", "FakeLLM: deterministic keyword rules for demos and tests."], "files": ["src/finanllm/adapters/llm/ollama.py", "src/finanllm/adapters/llm/anthropic.py", "src/finanllm/adapters/llm/fake.py", "src/finanllm/adapters/llm/_prompt.py"], "patterns": ["strategy", "test-double", "anti-corruption-mapping"]},
   "repository": {"title": "InMemoryRepository", "zone": "Adapter", "responsibilities": ["Thread-safe storage behind the TransactionRepository port.", "contains, add_many, all, query, clear."], "files": ["src/finanllm/adapters/repository/memory.py", "src/finanllm/ports/repository.py"], "patterns": ["repository"]},
   "insights": {"title": "InsightsService", "zone": "Service", "responsibilities": ["One call returns an InsightsView: summary, categories, trend, top lists, month delta and filter options."], "files": ["src/finanllm/services/insights.py"], "patterns": ["ports-and-adapters"]},
@@ -1449,7 +1468,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   "svc_ollama": {"title": "compose service ollama", "zone": "Compose · profile llm", "responsibilities": ["Local open-weight model server on the compose network; no published port.", "Models persist in the ollama-models volume."], "files": ["docker-compose.yml"], "patterns": ["strategy"]},
   "local_ollama": {"title": "Ollama on the host", "zone": "Open-source model server", "responsibilities": ["Recommended real provider: descriptions never leave the machine.", "Default model llama3.1 at http://localhost:11434."], "files": ["src/finanllm/adapters/llm/ollama.py"], "patterns": ["strategy"]},
   "claude": {"title": "Claude API", "zone": "Remote · opt-in", "responsibilities": ["Used only with FINANLLM_LLM_PROVIDER=anthropic and FINANLLM_ALLOW_REMOTE_LLM=true.", "Receives redacted descriptions only."], "files": ["src/finanllm/adapters/llm/anthropic.py", "src/finanllm/bootstrap.py"], "patterns": ["strategy", "factory"]},
-  "agent": {"title": "Agent client", "zone": "External", "responsibilities": ["Claude Desktop or Claude Code starts the MCP server as a subprocess (stdio).", "Sees amounts, dates, categories and redacted descriptions."], "files": ["src/finanllm/mcp/server.py"], "patterns": ["composition-root"]}
+  "agent": {"title": "Agent client", "zone": "External", "responsibilities": ["Claude Desktop or Claude Code starts the MCP server as a subprocess (stdio).", "Receives ids, dates, amounts, categories, sources and redacted descriptions; its model provider may be remote."], "files": ["src/finanllm/mcp/server.py"], "patterns": ["composition-root"]}
 }
 </script>
 
@@ -1473,6 +1492,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var NODES = JSON.parse($("#arch-nodes").textContent);
+  function hasNode(key) { return !!key && Object.prototype.hasOwnProperty.call(NODES, key); }
   var PATTERN_NAMES = {};
   $$("tr.pattern-row").forEach(function (row) { PATTERN_NAMES[row.id.slice(8)] = row.dataset.name; });
 
@@ -1501,13 +1521,13 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   function li(text) { var el = document.createElement("li"); el.textContent = text; return el; }
   function fill(list, items) { list.replaceChildren.apply(list, items); }
   function openPanel(key, trigger) {
+    if (!hasNode(key)) { return; }
     var node = NODES[key];
-    if (!node) { return; }
     $("#panel-title").textContent = node.title;
     $("#panel-zone").textContent = node.zone;
     fill($("#panel-resp"), node.responsibilities.map(li));
     fill($("#panel-files"), node.files.map(li));
-    fill($("#panel-patterns"), node.patterns.map(function (slug) {
+    fill($("#panel-patterns"), node.patterns.length === 0 ? [li("None: a security control, see section 10.")] : node.patterns.map(function (slug) {
       var item = document.createElement("li");
       var a = document.createElement("a");
       a.href = "#pattern-" + slug;
@@ -1522,6 +1542,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
       else { el.classList.toggle("selected", on); }
     });
     panel.classList.add("open");
+    panel.removeAttribute("inert");
     panel.setAttribute("aria-hidden", "false");
     lastTrigger = trigger || null;
     $("#panel-close").focus({ preventScroll: true });
@@ -1531,6 +1552,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   }
   function closePanel() {
     panel.classList.remove("open");
+    panel.setAttribute("inert", "");
     panel.setAttribute("aria-hidden", "true");
     $$("[data-node]").forEach(function (el) { el.classList.remove("selected"); if (el.classList.contains("node-chip")) { el.setAttribute("aria-expanded", "false"); } });
     var url = new URL(window.location.href);
@@ -1570,11 +1592,11 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   function bindNodes(root) {
     $$("g.node", root).forEach(function (g) {
       var key = g.getAttribute("data-id");
-      if (!key || !NODES[key]) {
+      if (!hasNode(key)) {
         var m = /flowchart-(.+)-\d+$/.exec(g.id || "");
         key = m ? m[1] : null;
       }
-      if (!key || !NODES[key]) { return; }
+      if (!hasNode(key)) { return; }
       g.setAttribute("data-node", key);
       g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
@@ -1626,7 +1648,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
       } catch (err) {
         console.error("Mermaid render failed for " + fig.id, err);
         fig.classList.add("render-failed");
-        $(".diagram-offline", fig).style.display = "block";
+        $(".diagram-failed", fig).hidden = false;
       }
     }
   }
@@ -1809,19 +1831,28 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   }
 
   // ------------------------------------------------------------------ start
+  // Focus mode (?focus=<section id>): show one section only, for presenting it.
+  var startParams = new URLSearchParams(window.location.search);
+  var focusId = startParams.get("focus");
+  var focusSection = focusId && document.getElementById(focusId);
+  if (focusSection && focusSection.tagName === "SECTION") {
+    $$("main > section").forEach(function (sec) { sec.hidden = sec !== focusSection; });
+  } else {
+    focusSection = null;
+  }
   renderDiagrams().then(function () {
-    var params = new URLSearchParams(window.location.search);
+    var params = startParams;
     if (params.get("run") === "demos") { $$(".demo").forEach(function (card) { runDemo(card); }); }
     var diagram = params.get("diagram");
     var diagramTab = diagram && document.getElementById("tab-" + diagram);
     if (diagramTab) { diagramTab.click(); }
     var key = params.get("node");
-    if (key && NODES[key]) {
+    if (hasNode(key)) {
       var chip = document.querySelector('.node-chip[data-node="' + key + '"]');
       var fig = chip && chip.closest("figure.diagram");
       var tab = fig && document.querySelector('[aria-controls="' + fig.id + '"]');
       if (tab) { tab.click(); }
-      if (fig) { window.scrollTo({ top: fig.getBoundingClientRect().top + window.scrollY - 70, behavior: "instant" }); }
+      if (fig && !focusSection) { window.scrollTo({ top: fig.getBoundingClientRect().top + window.scrollY - 70, behavior: "instant" }); }
       openPanel(key, null);
     }
   });
