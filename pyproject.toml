@@ -62,13 +62,23 @@ module = ["finanllm.domain.*", "finanllm.ports.*", "finanllm.services.*"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["ofxparse"]
+module = ["ofxparse", "plotly", "plotly.*"]
 ignore_missing_imports = true
+
+# Dash components are untyped; the UI layer is checked loosely at that boundary.
+[[tool.mypy.overrides]]
+module = ["finanllm.ui.*"]
+warn_return_any = false
+disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=finanllm --cov-report=term-missing"
-filterwarnings = ["ignore:Call to deprecated method:DeprecationWarning:ofxparse"]
+filterwarnings = [
+    "ignore:Call to deprecated method:DeprecationWarning:ofxparse",
+    # Dash 4 deprecates DataTable (dash-ag-grid is the successor); the UI uses it on purpose.
+    "ignore:(?s).*dash_table.DataTable will be removed:DeprecationWarning",
+]
 
 [tool.importlinter]
 root_package = "finanllm"
@@ -101,7 +111,7 @@ layers = [
 ]
 
 # Consumers are listed as their packages are created (a forbidden contract needs existing
-# source modules): api and mcp so far; ui/cli join in Tasks 14-15.
+# source modules): api, mcp and ui so far; cli joins in Task 15.
 [[tool.importlinter.contracts]]
 name = "Inner layers and consumers never import adapters"
 type = "forbidden"
@@ -111,6 +121,7 @@ source_modules = [
     "finanllm.domain",
     "finanllm.api",
     "finanllm.mcp",
+    "finanllm.ui",
 ]
 forbidden_modules = ["finanllm.adapters"]
 # bootstrap is the only sanctioned path to adapters; every other edge stays checked.

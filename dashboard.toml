@@ -1,0 +1,13 @@
+# FinanLLM dashboard: title, refresh interval (streams only) and widget order.
+title = "FinanLLM"
+refresh_ms = 5000
+widgets = [
+  "kpis",
+  "monthly_trend",
+  "expenses_by_category",
+  "category_mix",
+  "top_income",
+  "top_expenses",
+  "transactions_table",
+  "live_feed",
+]

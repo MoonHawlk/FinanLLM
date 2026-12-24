@@ -1,0 +1,32 @@
+"""Widget contract: a pure function from an `InsightsView` to a Dash component."""
+
+from abc import ABC, abstractmethod
+from typing import ClassVar, Literal
+
+from dash import html
+from dash.development.base_component import Component
+
+from finanllm.services import InsightsView
+
+Size = Literal["sm", "md", "lg", "full"]
+SPANS: dict[str, int] = {"sm": 3, "md": 6, "lg": 8, "full": 12}
+EMPTY_TEXT = "Sem dados para os filtros selecionados"
+
+
+def empty_state(text: str = EMPTY_TEXT) -> Component:
+    return html.Div(text, className="empty-state")
+
+
+class Widget(ABC):
+    """A dashboard card. `render` is pure: no callbacks, no I/O."""
+
+    id: ClassVar[str]
+    title: ClassVar[str]
+    size: ClassVar[Size]
+
+    def bind(self, *, streaming: bool) -> None:  # noqa: B027 - optional hook
+        """Receive deployment facts (e.g. whether the source is a stream)."""
+
+    @abstractmethod
+    def render(self, view: InsightsView) -> Component:
+        """Return the card body; an empty-state component when the view has no data."""
