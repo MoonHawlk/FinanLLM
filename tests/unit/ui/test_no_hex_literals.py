@@ -1,6 +1,7 @@
 """Theme TOMLs are the only home for colors; renderers resolve roles through a Theme.
 
-Scans the whole package (theme TOMLs aside) for color literals: hex, `rgb(`/`rgba(` and common CSS named colors.
+Scans the whole package (theme TOMLs aside) for color literals: hex, `rgb(`/`rgba(` and
+common CSS named colors.
 Python files are checked in string literals only (so prose in comments can say "green");
 CSS files are checked with comments stripped.
 """
