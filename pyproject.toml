@@ -90,7 +90,6 @@ filterwarnings = [
 
 [tool.importlinter]
 root_package = "finanllm"
-exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Domain is a leaf: imports no other finanllm package"
@@ -106,7 +105,8 @@ forbidden_modules = [
 ]
 
 # Layers, top to bottom. Parenthesised layers are optional: api/ui/mcp/cli/reports are
-# checked automatically as soon as they exist (cli: Task 15, reports: Task 14c). Adapters sit
+# checked automatically as soon as they exist. `cli` is the top layer: the one entry point
+# that launches api, ui, mcp and reports. Adapters sit
 # outside the stack on purpose: only bootstrap (and tests) wire them, and they may use services.
 # `reports` (PDF renderer) has its own layer below the delivery layers, so ui, api and cli can
 # all serve the PDF. `presentation` (policies, tokens, view models) sits between services and
@@ -115,7 +115,8 @@ forbidden_modules = [
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "(finanllm.api) | (finanllm.ui) | (finanllm.mcp) | (finanllm.cli)",
+    "(finanllm.cli)",
+    "(finanllm.api) | (finanllm.ui) | (finanllm.mcp)",
     "(finanllm.reports)",
     "finanllm.bootstrap | finanllm.presentation",
     "finanllm.services",
@@ -123,9 +124,7 @@ layers = [
     "finanllm.domain",
 ]
 
-# Consumers are listed as their packages are created (a forbidden contract needs existing
-# source modules): api, mcp, ui and presentation so far; cli (Task 15) and reports (Task 14c)
-# join when they exist.
+# Every consumer package is listed; TYPE_CHECKING imports count (no global exclusion).
 [[tool.importlinter.contracts]]
 name = "Inner layers and consumers never import adapters"
 type = "forbidden"
@@ -136,6 +135,7 @@ source_modules = [
     "finanllm.api",
     "finanllm.mcp",
     "finanllm.ui",
+    "finanllm.cli",
     "finanllm.presentation",
     "finanllm.reports",
 ]
@@ -155,6 +155,13 @@ forbidden_modules = [
     "finanllm.ui",
     "finanllm.api",
     "finanllm.mcp",
+    "finanllm.cli",
+]
+# build_report_pdf names the view and filter types in its signature (TYPE_CHECKING only);
+# these are the only edges the renderer may take into services/domain.
+ignored_imports = [
+    "finanllm.reports.pdf -> finanllm.services",
+    "finanllm.reports.pdf -> finanllm.domain",
 ]
 # presentation (allowed) imports services itself; only direct imports from reports are banned.
 allow_indirect_imports = true
