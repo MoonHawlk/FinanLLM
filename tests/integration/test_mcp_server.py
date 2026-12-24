@@ -352,3 +352,69 @@ def test_ingest_csv_rejects_symlink_escape(tmp_path: Path) -> None:
     text = error_text(call(ctx, "ingest_csv", {"path": "link.csv"}))
     assert "outside" in text and str(tmp_path) not in text
     assert ctx.repository.all() == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C:\\Windows\\x.csv",
+        "C:x.csv",
+        "c:/Windows/x.csv",
+        "\\\\server\\share\\x.csv",
+        "//server/share/x.csv",
+        "/etc/passwd",
+        "\\etc\\x.csv",
+    ],
+)
+def test_ingest_path_refuses_absolute_paths_of_either_flavor(path: str) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from finanllm.mcp.server import _ingest_parts
+
+    with pytest.raises(ToolError, match="relative to FINANLLM_INGEST_DIR"):
+        _ingest_parts(path)
+
+
+@pytest.mark.parametrize("path", ["..\\..\\x.csv", "../x.csv", "a\\..\\..\\x.csv", "a/../../x.csv"])
+def test_ingest_path_refuses_traversal_with_either_separator(path: str) -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from finanllm.mcp.server import _ingest_parts
+
+    with pytest.raises(ToolError, match="outside the allowed ingest directory"):
+        _ingest_parts(path)
+
+
+@pytest.mark.parametrize(
+    ("path", "parts"),
+    [
+        ("x.csv", ("x.csv",)),
+        ("sub\\x.csv", ("sub", "x.csv")),
+        ("./sub/../x.csv", ("sub", "..", "x.csv")),
+    ],
+)
+def test_ingest_path_splits_relative_paths_on_both_separators(
+    path: str, parts: tuple[str, ...]
+) -> None:
+    from finanllm.mcp.server import _ingest_parts
+
+    assert _ingest_parts(path) == parts
+
+
+def test_ingest_path_validation_does_not_depend_on_the_host_os(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulate POSIX path semantics on Windows (and the reverse) for the host check."""
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from finanllm.mcp import server
+
+    for flavor in (PurePosixPath, PureWindowsPath):
+        monkeypatch.setattr(server, "Path", flavor)
+        for path in ("C:\\Windows\\x.csv", "\\\\server\\share\\x.csv", "/etc/passwd"):
+            with pytest.raises(ToolError, match="relative to FINANLLM_INGEST_DIR"):
+                server._ingest_parts(path)
+        with pytest.raises(ToolError, match="outside"):
+            server._ingest_parts("..\\..\\x.csv")

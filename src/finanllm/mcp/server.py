@@ -3,7 +3,7 @@
 import logging
 import re
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -59,6 +59,29 @@ def _filter(
         end_month=end,
         categories=None if parsed is None else frozenset({parsed}),
     )
+
+
+def _ingest_parts(path: str) -> tuple[str, ...]:
+    """Validate an ingest path lexically, before any filesystem access; return its parts.
+
+    Absolute paths of either flavor (POSIX root, Windows drive, UNC) are refused on every OS,
+    and both separators count, so a path is judged the same on POSIX and on Windows.
+    """
+    windows = PureWindowsPath(path)
+    if (
+        Path(path).is_absolute()
+        or windows.is_absolute()
+        or windows.drive
+        or path.startswith(("/", "\\"))
+    ):
+        raise ToolError("path must be relative to FINANLLM_INGEST_DIR")
+    parts = tuple(p for p in path.replace("\\", "/").split("/") if p not in ("", "."))
+    depth = 0
+    for part in parts:
+        depth += -1 if part == ".." else 1
+        if depth < 0:
+            raise ToolError(f"path {path!r} is outside the allowed ingest directory")
+    return parts
 
 
 def _money(value: Decimal) -> float:
@@ -159,11 +182,10 @@ def _register_ingest_csv(server: MCPServer, ctx: AppContext) -> None:
     def ingest_csv(path: str) -> dict[str, Any]:
         """Load a CSV from the server's ingest directory; idempotent."""
         settings = ctx.settings
-        requested = Path(path)
-        if requested.is_absolute() or requested.drive or requested.anchor:
-            raise ToolError("path must be relative to FINANLLM_INGEST_DIR")
+        parts = _ingest_parts(path)
         root = settings.ingest_dir.resolve()
-        target = (root / requested).resolve()
+        # resolve() still guards against symlinks that point outside the root.
+        target = root.joinpath(*parts).resolve()
         if not target.is_relative_to(root):
             raise ToolError(f"path {path!r} is outside the allowed ingest directory")
         # Windows device names (CON, NUL, COM1.csv) resolve inside the root; directories and
