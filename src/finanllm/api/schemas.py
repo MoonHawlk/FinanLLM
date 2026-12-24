@@ -133,3 +133,11 @@ class PredictionOut(BaseModel):
     @classmethod
     def from_domain(cls, p: Prediction) -> Self:
         return cls(category=p.category, confidence=p.confidence, rationale=p.rationale)
+
+
+class RedactIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class RedactOut(BaseModel):
+    redacted: str

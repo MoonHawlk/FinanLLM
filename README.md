@@ -134,7 +134,7 @@ Run the same command with `--provider ollama` to compare a real model.
 
 ## Tests
 
-`uv run pytest`: 515 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 548 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -155,7 +155,7 @@ src/finanllm/
 
 ## Documentation
 
-- Interactive manual: `docs/manual/index.html` (served at `/manual` by `finanllm api`). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements).
+- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements).
 - [SECURITY.md](SECURITY.md)
 - [AGENTS.md](AGENTS.md): guide for coding agents
 - [Design spec](docs/superpowers/specs/2026-12-23-modular-architecture-design.md) and [plan](docs/superpowers/plans/2026-12-23-modular-architecture.md)

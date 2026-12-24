@@ -48,6 +48,9 @@ uv run lint-imports
 The single interactive manual is `docs/manual/index.html` (no separate Markdown docs).
 Write in assertive aviation-manual style: imperative steps, one action per step, explicit
 warnings and cautions. Keep `README.md` and `SECURITY.md` as the only Markdown entry points.
+`tests/docs/test_manual.py` checks the manual against the code (cited paths, CLI commands,
+`FINANLLM_*` settings, theme tokens, step style) and replays its recorded demo payloads
+against the API: when an API response changes, re-record the payload in the manual.
 
 ## Definition of done
 

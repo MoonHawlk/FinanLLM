@@ -43,6 +43,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/finanllm"]
 
+# The interactive manual ships inside the wheel so `GET /manual` also works in Docker images.
+[tool.hatch.build.targets.wheel.force-include]
+"docs/manual/index.html" = "finanllm/_manual/index.html"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

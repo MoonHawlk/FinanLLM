@@ -147,6 +147,7 @@ def test_openapi_lists_all_paths(client: TestClient) -> None:
         "/insights/by-category",
         "/insights/monthly-trend",
         "/classify",
+        "/redact",
         "/report.pdf",
     }
     assert set(spec["paths"]["/transactions"]) == {"get", "post"}

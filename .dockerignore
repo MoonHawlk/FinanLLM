@@ -11,4 +11,6 @@
 reports/
 *.pdf
 tests
-docs
+# docs/ stays out except the manual, which the wheel ships as package data (GET /manual).
+docs/*
+!docs/manual

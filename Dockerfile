@@ -6,7 +6,7 @@
 #   docker build --target mcp       -t finanllm-mcp .        (extras: mcp, ofx)
 #
 # Each runtime stage copies only the virtualenv, the sample data and dashboard.toml:
-# no uv, no compiler, no source tree, no tests, no docs.
+# no uv, no compiler, no source tree, no tests, no docs (the manual travels inside the wheel).
 
 ARG PYTHON_VERSION=3.12
 
@@ -21,6 +21,8 @@ WORKDIR /app
 # The uv cache mount keeps repeated builds fast; the lockfile pins every version (--frozen).
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
+# The wheel force-includes the manual (package data), so GET /manual works in the api image.
+COPY docs/manual ./docs/manual
 
 # ------------------------------------------------------------------ builders
 FROM build-base AS build-api

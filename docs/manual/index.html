@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="FinanLLM operations manual: architecture, design patterns, procedures, checklists, live demos, decisions, security, roadmap and verified improvements.">
+<title>FinanLLM — Operations Manual</title>
+<script>
+  // Apply the saved theme before first paint (no flash of the wrong theme).
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("finanllm-manual-theme"); } catch (e) {}
+    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.setAttribute("data-theme", saved || (dark ? "dark" : "light"));
+  })();
+</script>
+<style>
+/* Design tokens: copied from src/finanllm/presentation/themes/light.toml and dark.toml.
+   tests/docs/test_manual.py fails if these values drift from the theme files. */
+:root, [data-theme="light"] {
+  --surface: #ffffff;
+  --page: #f9f9f9;
+  --ink-primary: #191919;
+  --ink-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --good: #006c10;
+  --critical: #dc3c3d;
+  --warning: #fbb315;
+  --other: #9c9c9c;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+}
+[data-theme="dark"] {
+  --surface: #191919;
+  --page: #0b0b0b;
+  --ink-primary: #efefef;
+  --ink-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255,255,255,0.10);
+  --good: #53c556;
+  --critical: #dc3c3d;
+  --warning: #fbb315;
+  --other: #6b6b6b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+}
+:root {
+  --font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 12px;
+  --space: 16px;
+  --toc-width: 248px;
+  --panel-width: 440px;
+  color-scheme: light dark;
+}
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body {
+  margin: 0; background: var(--page); color: var(--ink-primary);
+  font: 15px/1.55 var(--font-family);
+}
+a { color: var(--series-1); }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible,
+summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--series-1); outline-offset: 2px;
+}
+code, pre, kbd { font-family: var(--font-mono); font-size: 0.88em; }
+code { background: var(--page); border: 1px solid var(--grid); border-radius: 4px; padding: 0 4px; }
+pre {
+  background: var(--page); border: 1px solid var(--grid); border-radius: 8px;
+  padding: 12px 14px; overflow-x: auto; white-space: pre; line-height: 1.45;
+}
+pre code { border: 0; padding: 0; background: none; }
+h1, h2, h3, h4 { line-height: 1.25; }
+h2 {
+  font-size: 1.05rem; letter-spacing: 0.08em; text-transform: uppercase;
+  border-bottom: 2px solid var(--ink-primary); padding-bottom: 6px; margin: 0 0 var(--space);
+}
+h2 .num, h3 .num { font-family: var(--font-mono); color: var(--ink-secondary); margin-right: 10px; }
+h3 { font-size: 1.05rem; margin: 28px 0 10px; }
+h4 { font-size: 0.95rem; margin: 16px 0 6px; }
+.muted { color: var(--ink-secondary); }
+.small { font-size: 0.86rem; }
+
+/* ------------------------------------------------------------------ top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px;
+  padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; letter-spacing: 0.04em; }
+.doc-id { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-secondary); }
+.topbar .spacer { flex: 1; }
+.btn {
+  font: inherit; font-size: 0.88rem; color: var(--ink-primary); background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 8px; padding: 5px 12px; cursor: pointer;
+}
+.btn:hover { border-color: var(--ink-secondary); }
+.btn.primary { background: var(--ink-primary); color: var(--surface); border-color: var(--ink-primary); }
+.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+
+/* ------------------------------------------------------------------ layout */
+.layout { display: grid; grid-template-columns: var(--toc-width) minmax(0, 1fr); gap: 0; }
+.toc {
+  position: sticky; top: 53px; align-self: start; height: calc(100vh - 53px); overflow-y: auto;
+  padding: 20px 12px 40px 20px; border-right: 1px solid var(--border); font-size: 0.88rem;
+}
+.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+.toc li { margin: 1px 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 6px; text-decoration: none;
+  color: var(--ink-secondary);
+}
+.toc a:hover { color: var(--ink-primary); background: var(--page); }
+.toc a.active { color: var(--ink-primary); background: var(--surface); box-shadow: inset 3px 0 0 var(--series-1); }
+.toc .toc-num { font-family: var(--font-mono); display: inline-block; width: 2.2em; }
+main { padding: 24px 40px 80px; max-width: 1180px; }
+section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 24px 28px; margin-bottom: 24px; }
+.lead { font-size: 1.02rem; max-width: 78ch; }
+p, li { max-width: 92ch; }
+
+/* ------------------------------------------------------------------ tables */
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin: 8px 0 16px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-secondary);
+  border-bottom: 1px solid var(--axis); }
+td code { overflow-wrap: anywhere; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table-wrap { overflow-x: auto; }
+.status { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.status::before { margin-right: 4px; }
+.status.done { color: var(--good); }
+.status.done::before { content: "\2713"; }
+.status.partial { color: var(--ink-primary); }
+.status.partial::before { content: "\25D0"; }
+.status.open { color: var(--critical); }
+.status.open::before { content: "\2715"; }
+
+/* ------------------------------------------------------------------ advisory blocks */
+aside.adv {
+  border: 1px solid var(--border); border-left-width: 6px; border-radius: 8px;
+  padding: 10px 14px; margin: 12px 0; background: var(--surface); max-width: 92ch;
+}
+aside.adv p { margin: 4px 0; }
+.adv-label { font-family: var(--font-mono); font-weight: 800; letter-spacing: 0.08em; font-size: 0.82rem; }
+.adv-label::before { display: inline-block; width: 1.4em; font-family: var(--font-family); }
+aside.warning { border-left-color: var(--critical); background: color-mix(in srgb, var(--critical) 8%, var(--surface)); }
+aside.warning .adv-label { color: var(--critical); }
+aside.warning .adv-label::before { content: "\26A0"; }
+aside.caution { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+aside.caution .adv-label::before { content: "\25B2"; color: var(--warning); }
+aside.note { border-left-color: var(--series-1); background: color-mix(in srgb, var(--series-1) 7%, var(--surface)); }
+aside.note .adv-label { color: var(--series-1); }
+aside.note .adv-label::before { content: "\2139"; }
+
+/* ------------------------------------------------------------------ procedures */
+.procedure {
+  border: 1px solid var(--grid); border-radius: 10px; padding: 4px 18px 10px; margin: 14px 0;
+  break-inside: avoid;
+}
+.procedure > h3 { margin-top: 14px; display: flex; gap: 10px; align-items: baseline; }
+.procedure .proc-id { font-family: var(--font-mono); font-size: 0.8rem; color: var(--surface);
+  background: var(--ink-primary); padding: 1px 7px; border-radius: 4px; }
+.procedure .applies { font-size: 0.85rem; color: var(--ink-secondary); margin: 0 0 6px; }
+.procedure ol { padding-left: 1.6em; margin: 8px 0; }
+.procedure ol > li { margin: 6px 0; padding-left: 4px; }
+.procedure ol > li::marker { font-family: var(--font-mono); font-weight: 700; }
+.result { display: block; color: var(--ink-secondary); font-size: 0.88rem; }
+
+/* ------------------------------------------------------------------ checklists */
+.checklists { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.checklist-card { border: 1px solid var(--grid); border-radius: 10px; padding: 12px 16px; break-inside: avoid; }
+.checklist-card header { display: flex; align-items: baseline; gap: 10px; }
+.checklist-card h3 { margin: 4px 0 8px; flex: 1; font-size: 0.98rem; }
+.progress { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-secondary); }
+ul.checklist { list-style: none; padding: 0; margin: 0 0 8px; font-family: var(--font-mono); font-size: 0.84rem; }
+ul.checklist li { margin: 3px 0; max-width: none; }
+ul.checklist label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+ul.checklist input { accent-color: var(--good); transform: translateY(2px); }
+ul.checklist .item { white-space: nowrap; }
+ul.checklist .leader { flex: 1; border-bottom: 2px dotted var(--axis); transform: translateY(-4px); min-width: 16px; }
+ul.checklist .state { font-weight: 700; white-space: nowrap; }
+ul.checklist input:checked ~ .item, ul.checklist input:checked ~ .state { color: var(--good); }
+
+/* ------------------------------------------------------------------ architecture */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+.tabs button[aria-selected="true"] { background: var(--ink-primary); color: var(--surface); border-color: var(--ink-primary); }
+figure.diagram { margin: 0 0 18px; border: 1px solid var(--grid); border-radius: 10px; padding: 12px 16px; }
+figure.diagram[hidden] { display: none; }
+figcaption { font-weight: 600; margin-bottom: 6px; }
+.diagram-canvas { overflow-x: auto; min-height: 120px; text-align: center; }
+.diagram-canvas svg { max-width: 100%; height: auto; }
+.diagram-canvas g.node[data-node] { cursor: pointer; }
+.diagram-canvas g.node[data-node]:hover rect, .diagram-canvas g.node[data-node]:focus rect,
+.diagram-canvas g.node.selected rect { stroke-width: 3px !important; }
+.diagram-offline { display: none; }
+body.no-mermaid .diagram-offline { display: block; }
+body.no-mermaid .diagram-canvas { display: none; }
+.node-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
+.node-list li { margin: 0; }
+.node-chip { font: inherit; font-size: 0.8rem; font-family: var(--font-mono); cursor: pointer;
+  background: var(--page); color: var(--ink-primary); border: 1px solid var(--grid); border-radius: 999px; padding: 2px 10px; }
+.node-chip:hover, .node-chip[aria-expanded="true"] { border-color: var(--series-1); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.82rem; color: var(--ink-secondary); margin: 4px 0 8px; }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+  border: 2px solid currentColor; margin-right: 5px; vertical-align: -2px; }
+.legend .z-back { color: var(--series-1); } .legend .z-pol { color: var(--series-3); }
+.legend .z-front { color: var(--series-2); } .legend .z-del { color: var(--series-7); }
+.legend .z-root { color: var(--other); }
+.legend .z-back, .legend .z-pol, .legend .z-front, .legend .z-del, .legend .z-root { font-weight: 600; }
+
+#panel {
+  position: fixed; top: 53px; right: 0; bottom: 0; width: min(var(--panel-width), 100vw); z-index: 40;
+  background: var(--surface); border-left: 1px solid var(--axis); box-shadow: -8px 0 24px rgba(0,0,0,0.18);
+  padding: 18px 22px 30px; overflow-y: auto; transform: translateX(105%); transition: transform 0.18s ease;
+}
+#panel.open { transform: none; }
+#panel header { display: flex; align-items: start; gap: 10px; }
+#panel header > div { flex: 1; min-width: 0; }
+#panel h3 { margin: 4px 0; flex: 1; }
+#panel .zone { font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.06em; }
+#panel ul { padding-left: 1.2em; }
+#panel li { margin: 3px 0; }
+#panel .files li { font-family: var(--font-mono); font-size: 0.84rem; list-style: square; }
+
+/* ------------------------------------------------------------------ patterns */
+.filter-row { display: flex; gap: 12px; align-items: center; margin: 6px 0 4px; }
+.filter-row input { font: inherit; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px;
+  background: var(--surface); color: var(--ink-primary); width: min(420px, 100%); }
+tr.pattern-row td:first-child { font-weight: 600; white-space: nowrap; }
+tr.pattern-row:target, tr.pattern-row.flash { background: color-mix(in srgb, var(--series-1) 12%, var(--surface)); }
+#pattern-table { table-layout: fixed; min-width: 960px; }
+#pattern-table th:nth-child(1) { width: 15%; } #pattern-table th:nth-child(2) { width: 19%; }
+#pattern-table th:nth-child(3) { width: 20%; } #pattern-table th:nth-child(4) { width: 26%; }
+#pattern-table th:nth-child(5) { width: 20%; }
+tr.pattern-row td:first-child { white-space: normal; }
+tr.pattern-row td code { overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------------ demos */
+.api-key-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 14px; }
+.api-key-row input, .demo textarea { font: inherit; font-family: var(--font-mono); font-size: 0.86rem;
+  border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); color: var(--ink-primary); padding: 6px 10px; }
+.demos { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.demo { border: 1px solid var(--grid); border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.demo h3 { margin: 2px 0; font-size: 1rem; }
+.demo .endpoint { font-family: var(--font-mono); font-size: 0.82rem; }
+.demo textarea { width: 100%; min-height: 84px; resize: vertical; }
+.demo-out pre { max-height: 260px; overflow: auto; margin: 6px 0 0; }
+.badge { display: inline-block; font-family: var(--font-mono); font-size: 0.74rem; font-weight: 800; letter-spacing: 0.05em;
+  border-radius: 4px; padding: 1px 7px; border: 2px solid currentColor; }
+.badge.live { color: var(--good); }
+.badge.live::before { content: "\25CF  "; }
+.badge.recorded { color: var(--ink-secondary); }
+.badge.recorded::before { content: "\25A0  "; }
+.demo-why { font-size: 0.84rem; color: var(--ink-secondary); margin: 4px 0 0; }
+
+/* ------------------------------------------------------------------ decisions */
+details.adr { border: 1px solid var(--grid); border-radius: 10px; padding: 8px 16px; margin: 10px 0; }
+details.adr > summary { cursor: pointer; font-weight: 600; list-style-position: outside; }
+details.adr > summary .adr-num { font-family: var(--font-mono); color: var(--ink-secondary); margin-right: 8px; }
+details.adr .meta { font-size: 0.82rem; color: var(--ink-secondary); }
+details.adr h4 { text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.8rem; color: var(--ink-secondary); }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 10px 0 18px; }
+.kpi { border: 1px solid var(--grid); border-radius: 10px; padding: 10px 14px; }
+.kpi .v { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .k { font-size: 0.8rem; color: var(--ink-secondary); }
+dl.glossary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
+dl.glossary dt { font-weight: 700; }
+dl.glossary dd { margin: 0; }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; }
+  .toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  main { padding: 16px; }
+  section { padding: 18px; }
+}
+
+/* ------------------------------------------------------------------ print */
+@media print {
+  html { scroll-behavior: auto; }
+  body { background: #fff; color: #000; font-size: 10.5pt; }
+  .topbar .btn, .toc, #panel, .filter-row, .tabs, .api-key-row, .demo button, .checklist-card .btn,
+  .demo textarea, .no-print { display: none !important; }
+  .topbar { position: static; border: 0; }
+  .layout { display: block; }
+  main { padding: 0; max-width: none; }
+  section { border: 0; padding: 0; margin: 0 0 18pt; break-before: page; }
+  section:first-of-type { break-before: auto; }
+  figure.diagram[hidden] { display: block !important; }
+  .procedure, .checklist-card, aside.adv, details.adr, tr { break-inside: avoid; }
+  pre { white-space: pre-wrap; }
+  a { color: inherit; text-decoration: none; }
+  #pattern-table { min-width: 0; table-layout: auto; font-size: 8.5pt; }
+  .table-wrap { overflow: visible; }
+  table { font-size: 9pt; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">FinanLLM</span>
+  <span class="doc-id">OPERATIONS MANUAL · FLM-OM-01 · REV 0.2.0 · 2026-12-23</span>
+  <span class="spacer"></span>
+  <button type="button" class="btn" id="print-btn">Print</button>
+  <button type="button" class="btn" id="theme-toggle" aria-pressed="false"><span class="label">Dark theme</span></button>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="Table of contents">
+  <ol>
+    <li><a href="#intro"><span class="toc-num">0</span>Front matter</a></li>
+    <li><a href="#system"><span class="toc-num">1</span>System description</a></li>
+    <li><a href="#architecture"><span class="toc-num">2</span>Architecture</a></li>
+    <li><a href="#patterns"><span class="toc-num">3</span>Design patterns</a></li>
+    <li><a href="#procedures-normal"><span class="toc-num">4</span>Normal procedures</a></li>
+    <li><a href="#procedures-integration"><span class="toc-num">5</span>Integration procedures</a></li>
+    <li><a href="#procedures-abnormal"><span class="toc-num">6</span>Abnormal procedures</a></li>
+    <li><a href="#checklists"><span class="toc-num">7</span>Checklists</a></li>
+    <li><a href="#demos"><span class="toc-num">8</span>Try it (live demos)</a></li>
+    <li><a href="#decisions"><span class="toc-num">9</span>Decisions (ADRs)</a></li>
+    <li><a href="#security"><span class="toc-num">10</span>Security controls</a></li>
+    <li><a href="#roadmap"><span class="toc-num">11</span>Roadmap</a></li>
+    <li><a href="#improvements"><span class="toc-num">12</span>Improvements report</a></li>
+  </ol>
+</nav>
+
+<main>
+<!-- ============================================================== 0 FRONT MATTER -->
+<section id="intro" aria-labelledby="intro-h">
+  <h2 id="intro-h"><span class="num">0</span>Front matter</h2>
+  <p class="lead">This manual describes FinanLLM, explains its architecture and design decisions, and gives the procedures to install, run, integrate and troubleshoot it. It is one HTML file. The API serves it at <code>/manual</code>, where the demos call the live API.</p>
+  <table>
+    <tbody>
+      <tr><th scope="row">Document</th><td>FLM-OM-01, FinanLLM Operations Manual</td></tr>
+      <tr><th scope="row">Applies to</th><td>Package <code>finanllm</code> 0.2.0, branch <code>feat/arquitetura-modular</code></td></tr>
+      <tr><th scope="row">Revision date</th><td>2026-12-23</td></tr>
+      <tr><th scope="row">Audience</th><td>Operators, developers and reviewers of the portfolio</td></tr>
+      <tr><th scope="row">Source of truth</th><td>The code under <code>src/finanllm</code>. Tests in <code>tests/docs/test_manual.py</code> check this page against it.</td></tr>
+    </tbody>
+  </table>
+
+  <h3 id="how-to-read">How to read this manual</h3>
+  <p>Procedures use numbered steps. Each step is one action in the imperative mood. A line that starts with <em>Result:</em> tells you what you must see after the step. Advisory blocks come <strong>before</strong> the step they apply to:</p>
+  <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>A risk to data, security or people. Read it and do what it says before you continue.</p></aside>
+  <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>A risk to the system or to the correctness of results.</p></aside>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Useful information that makes a step easier or explains it.</p></aside>
+  <p>Checklists use the <code>ITEM ........ STATE</code> format. Tick a line when the item is in the stated condition. Your ticks stay in this browser only.</p>
+  <p class="small muted">Commands assume the repository root as the working directory and use <code>uv run</code>. Settings come from environment variables or a <code>.env</code> file (copy <code>.env.example</code>).</p>
+</section>
+
+<!-- ============================================================== 1 SYSTEM -->
+<section id="system" aria-labelledby="system-h">
+  <h2 id="system-h"><span class="num">1</span>System description</h2>
+  <p class="lead">FinanLLM reads bank transactions from many sources, classifies them into spending categories with a language model, and shows the balance in a multi-page dashboard, a REST API, an MCP server for AI agents and an executive PDF report. It runs offline by default: the sample CSV is the source and a deterministic <em>fake</em> classifier replaces the model.</p>
+
+  <h3>1.1 Main functions</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Function</th><th>Entry point (code)</th><th>Command / route / tool</th></tr></thead>
+    <tbody>
+      <tr><td>Load transactions (batch, idempotent)</td><td><code>IngestionService.ingest</code> in <code>src/finanllm/services/ingestion.py</code></td><td><code>finanllm ingest</code> · <code>POST /transactions</code> · MCP <code>ingest_csv</code></td></tr>
+      <tr><td>Consume a stream</td><td><code>IngestionService.consume_stream</code></td><td><code>finanllm stream-demo</code> · dashboard page <em>Ao vivo</em> with <code>FINANLLM_SOURCE=simulated</code> or <code>kafka</code></td></tr>
+      <tr><td>Classify descriptions</td><td><code>ClassificationService.classify_descriptions</code> in <code>src/finanllm/services/classification.py</code></td><td><code>finanllm classify</code> · <code>POST /classify</code> · MCP <code>classify_transaction</code></td></tr>
+      <tr><td>Show what a model receives</td><td><code>ClassificationService.prepare_for_llm</code> (calls <code>src/finanllm/services/redaction.py</code>)</td><td><code>POST /redact</code> · dashboard page <em>Classificador</em></td></tr>
+      <tr><td>Compute insights</td><td><code>InsightsService.view</code> in <code>src/finanllm/services/insights.py</code></td><td><code>GET /summary</code>, <code>/transactions</code>, <code>/insights/by-category</code>, <code>/insights/monthly-trend</code> · MCP <code>get_summary</code>, <code>list_transactions</code>, <code>spending_by_category</code>, <code>monthly_trend</code></td></tr>
+      <tr><td>Multi-page dashboard</td><td><code>create_dash_app</code> in <code>src/finanllm/ui/app.py</code></td><td><code>finanllm dashboard</code> (pages from <code>dashboard.toml</code>)</td></tr>
+      <tr><td>Executive PDF report</td><td><code>build_report_pdf</code> in <code>src/finanllm/reports/pdf.py</code></td><td><code>finanllm report</code> · <code>GET /report.pdf</code> · page <em>Relatório</em></td></tr>
+      <tr><td>Evaluate providers</td><td><code>evaluate</code> in <code>src/finanllm/services/evaluation.py</code></td><td><code>finanllm eval --provider ollama --provider fake</code></td></tr>
+      <tr><td>Serve tools to agents</td><td><code>build_mcp_server</code> in <code>src/finanllm/mcp/server.py</code></td><td><code>finanllm mcp</code> (stdio)</td></tr>
+      <tr><td>Health and manual</td><td><code>src/finanllm/api/app.py</code></td><td><code>GET /health</code> · <code>GET /manual</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>1.2 Three zones</h3>
+  <p>The code is split into three zones with one direction of dependency. A new visual style or a new front end never changes the back end.</p>
+  <table>
+    <thead><tr><th>Zone</th><th>Packages</th><th>Produces</th><th>Never contains</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Back end</strong></td><td><code>domain</code>, <code>ports</code>, <code>services</code>, <code>adapters</code></td><td>Data: <code>Transaction</code>, <code>InsightsView</code>, predictions</td><td>Colors, fonts, labels, layout</td></tr>
+      <tr><td><strong>Policies</strong></td><td><code>presentation</code></td><td>Design tokens, formatting and color rules, renderer-neutral view models</td><td>Dash, Plotly or PDF code</td></tr>
+      <tr><td><strong>Front end</strong></td><td><code>ui</code> (Dash), <code>reports</code> (PDF)</td><td>Pixels and documents from view models and a theme</td><td>Data access or hex colors (a test forbids color literals)</td></tr>
+    </tbody>
+  </table>
+  <p>Delivery layers (<code>api</code>, <code>mcp</code>, <code>cli</code>) expose the services. <code>api</code> is a delivery layer that may also render: it imports <code>reports</code> to serve <code>GET /report.pdf</code>. <code>bootstrap</code> is the composition root and the only module that imports adapters.</p>
+
+  <h3 id="glossary">1.3 Glossary</h3>
+  <dl class="glossary">
+    <dt>Adapter</dt><dd>A class that does I/O behind a port (CSV, OFX, Databricks, Kafka, MCP, Ollama, Claude, memory).</dd>
+    <dt>Port</dt><dd>A Python <code>Protocol</code> that services depend on. Adapters implement it.</dd>
+    <dt>Composition root</dt><dd><code>src/finanllm/bootstrap.py</code>. It builds adapters from settings and returns an <code>AppContext</code>.</dd>
+    <dt>Delivery layer</dt><dd>A package that exposes services to a user or system: <code>api</code>, <code>ui</code>, <code>mcp</code>, <code>cli</code>.</dd>
+    <dt>Renderer</dt><dd>Code that turns view models and a theme into output: the Dash UI and the PDF report.</dd>
+    <dt>View model</dt><dd>A frozen, renderer-neutral object (<code>KpiTile</code>, <code>SeriesChart</code>, <code>BarList</code>, <code>TableModel</code>, <code>ReportModel</code>). Colors are role names, never hex.</dd>
+    <dt>Design token / role</dt><dd>A semantic name such as <code>surface</code>, <code>critical</code> or <code>series.1</code>. A theme TOML gives each role a value.</dd>
+    <dt>Provider</dt><dd>An <code>LLMClient</code> implementation: <code>ollama</code> (local, open source), <code>anthropic</code> (remote, opt-in) or <code>fake</code> (offline rules).</dd>
+    <dt>Redaction</dt><dd>Masking of CPF, CNPJ, e-mail, card, phone and long digit runs before text reaches a model.</dd>
+    <dt>Golden set</dt><dd><code>data/sample/golden_labels.csv</code>: 80 hand-labelled descriptions used to score providers.</dd>
+    <dt>Extra</dt><dd>An optional dependency group, for example <code>api</code> or <code>pdf</code>. A missing extra raises <code>MissingExtraError</code> with the install hint.</dd>
+    <dt>MCP</dt><dd>Model Context Protocol. FinanLLM is both an MCP server (tools for agents) and an MCP client (a transaction source).</dd>
+    <dt>Não categorizado</dt><dd>The fallback category when a model fails, answers outside the allowed set or has no rule.</dd>
+  </dl>
+</section>
+
+<!-- ============================================================== 2 ARCHITECTURE -->
+<section id="architecture" aria-labelledby="architecture-h">
+  <h2 id="architecture-h"><span class="num">2</span>Architecture</h2>
+  <p class="lead">FinanLLM uses ports and adapters. Select a block in a diagram, or a name in the list under it, to open its responsibilities, key files and patterns. The arrows show allowed imports (layers) or data movement (flow).</p>
+  <div class="tabs" role="tablist" aria-label="Diagrams">
+    <button type="button" class="btn" role="tab" aria-selected="true" aria-controls="fig-layers" id="tab-layers">2.1 Layers and zones</button>
+    <button type="button" class="btn" role="tab" aria-selected="false" aria-controls="fig-flow" id="tab-flow">2.2 Data flow</button>
+    <button type="button" class="btn" role="tab" aria-selected="false" aria-controls="fig-deploy" id="tab-deploy">2.3 Deployment</button>
+  </div>
+
+  <figure class="diagram" id="fig-layers" role="tabpanel" aria-labelledby="tab-layers">
+    <figcaption>2.1 Layers, zones and import contracts</figcaption>
+    <div class="legend"><span class="z-back">Back end</span><span class="z-pol">Policies</span><span class="z-front">Front end</span><span class="z-del">Delivery</span><span class="z-root">Composition root</span></div>
+    <pre class="mermaid-src" hidden>
+flowchart TB
+  subgraph DEL["Delivery layers"]
+    cli["cli · Typer"]
+    api["api · FastAPI"]
+    mcp["mcp · MCP server"]
+  end
+  subgraph FRONT["Front end · renderers"]
+    ui["ui · Dash"]
+    reports["reports · PDF"]
+  end
+  subgraph POL["Policies"]
+    presentation["presentation · tokens, policies, view models"]
+  end
+  subgraph ROOT["Composition root"]
+    bootstrap["bootstrap"]
+    config["config · Settings"]
+  end
+  subgraph BACK["Back end"]
+    adapters["adapters · I/O"]
+    services["services · use cases"]
+    ports["ports · Protocols"]
+    domain["domain · pure model"]
+  end
+  contracts["import-linter · 4 contracts"]
+  cli --> api & ui & mcp & reports
+  api --> reports
+  ui --> presentation
+  ui --> reports
+  reports --> presentation
+  api & ui & mcp --> bootstrap
+  bootstrap --> config
+  bootstrap -->|"only path to adapters"| adapters
+  presentation --> services
+  bootstrap --> services
+  adapters -.->|implement| ports
+  services --> ports --> domain
+  contracts -.-|enforces| BACK
+  classDef back fill:{{surface}},stroke:{{series-1}},stroke-width:2px,color:{{ink-primary}}
+  classDef pol fill:{{surface}},stroke:{{series-3}},stroke-width:2px,color:{{ink-primary}}
+  classDef front fill:{{surface}},stroke:{{series-2}},stroke-width:2px,color:{{ink-primary}}
+  classDef del fill:{{surface}},stroke:{{series-7}},stroke-width:2px,color:{{ink-primary}}
+  classDef root fill:{{surface}},stroke:{{other}},stroke-width:2px,color:{{ink-primary}}
+  class domain,ports,services,adapters back
+  class presentation pol
+  class ui,reports front
+  class cli,api,mcp del
+  class bootstrap,config,contracts root
+</pre>
+    <div class="diagram-canvas" aria-hidden="true"></div>
+    <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram needs the pinned Mermaid library from the CDN. It could not load (offline or blocked). Use the component list below; it opens the same panels.</p></aside>
+    <p class="small muted">Contracts in <code>pyproject.toml</code>: <em>Domain is a leaf</em>; <em>Layered architecture</em> (cli → api | ui | mcp → reports → bootstrap | presentation → services → ports → domain); <em>Inner layers and consumers never import adapters</em> (only <code>bootstrap</code> may); <em>Reports render view models only</em>.</p>
+    <ul class="node-list" aria-label="Components (text view)">
+      <li><button type="button" class="node-chip" data-node="domain">domain</button></li>
+      <li><button type="button" class="node-chip" data-node="ports">ports</button></li>
+      <li><button type="button" class="node-chip" data-node="services">services</button></li>
+      <li><button type="button" class="node-chip" data-node="adapters">adapters</button></li>
+      <li><button type="button" class="node-chip" data-node="presentation">presentation</button></li>
+      <li><button type="button" class="node-chip" data-node="ui">ui</button></li>
+      <li><button type="button" class="node-chip" data-node="reports">reports</button></li>
+      <li><button type="button" class="node-chip" data-node="api">api</button></li>
+      <li><button type="button" class="node-chip" data-node="mcp">mcp</button></li>
+      <li><button type="button" class="node-chip" data-node="cli">cli</button></li>
+      <li><button type="button" class="node-chip" data-node="bootstrap">bootstrap</button></li>
+      <li><button type="button" class="node-chip" data-node="config">config</button></li>
+      <li><button type="button" class="node-chip" data-node="contracts">import-linter</button></li>
+    </ul>
+  </figure>
+
+  <figure class="diagram" id="fig-flow" role="tabpanel" aria-labelledby="tab-flow" hidden>
+    <figcaption>2.2 Data flow: source → ingestion → classification (redaction) → repository → insights → presenters → renderers</figcaption>
+    <pre class="mermaid-src" hidden>
+flowchart TB
+  subgraph SRC["Sources · adapters"]
+    direction LR
+    src_csv["CSV"]
+    src_ofx["OFX"]
+    src_dbx["Databricks SQL"]
+    src_mcp["MCP client"]
+    src_stream["Simulated stream / Kafka"]
+    src_push["HTTP push · POST /transactions"]
+  end
+  ingestion["IngestionService · dedupe by id"]
+  classification["ClassificationService · cache, batch, retry"]
+  redaction["redact · PII masks"]
+  llm["LLMClient · Ollama / Claude / fake"]
+  repository["Repository · in memory"]
+  insights["InsightsService · InsightsView"]
+  presenters["presenters · view models"]
+  renderers["renderers · Dash, PDF"]
+  exposure["API JSON · MCP tools"]
+  src_csv & src_ofx & src_dbx & src_mcp & src_stream & src_push --> ingestion
+  ingestion -->|"new, uncategorized"| classification
+  classification -->|"description only"| redaction
+  redaction -->|"redacted text"| llm
+  llm -.->|"Prediction"| classification
+  ingestion -->|"add_many"| repository
+  repository --> insights
+  insights --> presenters --> renderers
+  insights --> exposure
+  classDef back fill:{{surface}},stroke:{{series-1}},stroke-width:2px,color:{{ink-primary}}
+  classDef pol fill:{{surface}},stroke:{{series-3}},stroke-width:2px,color:{{ink-primary}}
+  classDef front fill:{{surface}},stroke:{{series-2}},stroke-width:2px,color:{{ink-primary}}
+  classDef del fill:{{surface}},stroke:{{series-7}},stroke-width:2px,color:{{ink-primary}}
+  classDef guard fill:{{surface}},stroke:{{critical}},stroke-width:2px,color:{{ink-primary}}
+  class src_csv,src_ofx,src_dbx,src_mcp,src_stream,llm,repository,ingestion,classification,insights back
+  class redaction guard
+  class presenters pol
+  class renderers front
+  class src_push,exposure del
+</pre>
+    <div class="diagram-canvas" aria-hidden="true"></div>
+    <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram could not load. Use the component list below.</p></aside>
+    <ul class="node-list" aria-label="Data-flow steps (text view)">
+      <li><button type="button" class="node-chip" data-node="src_csv">CSV</button></li>
+      <li><button type="button" class="node-chip" data-node="src_ofx">OFX</button></li>
+      <li><button type="button" class="node-chip" data-node="src_dbx">Databricks SQL</button></li>
+      <li><button type="button" class="node-chip" data-node="src_mcp">MCP client</button></li>
+      <li><button type="button" class="node-chip" data-node="src_stream">Simulated stream / Kafka</button></li>
+      <li><button type="button" class="node-chip" data-node="src_push">HTTP push</button></li>
+      <li><button type="button" class="node-chip" data-node="ingestion">1 Ingestion</button></li>
+      <li><button type="button" class="node-chip" data-node="classification">2 Classification</button></li>
+      <li><button type="button" class="node-chip" data-node="redaction">3 Redaction</button></li>
+      <li><button type="button" class="node-chip" data-node="llm">4 LLM provider</button></li>
+      <li><button type="button" class="node-chip" data-node="repository">5 Repository</button></li>
+      <li><button type="button" class="node-chip" data-node="insights">6 Insights</button></li>
+      <li><button type="button" class="node-chip" data-node="presenters">7 Presenters</button></li>
+      <li><button type="button" class="node-chip" data-node="renderers">8 Renderers</button></li>
+      <li><button type="button" class="node-chip" data-node="exposure">API / MCP exposure</button></li>
+    </ul>
+  </figure>
+
+  <figure class="diagram" id="fig-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden>
+    <figcaption>2.3 Deployment: CLI processes, Docker targets, compose and model servers</figcaption>
+    <pre class="mermaid-src" hidden>
+flowchart LR
+  subgraph CLIG["uv run finanllm …"]
+    run_dashboard["dashboard · 127.0.0.1:8050"]
+    run_api["api · 127.0.0.1:8000"]
+    run_mcp["mcp · stdio"]
+    run_batch["ingest · classify · eval · report · stream-demo"]
+  end
+  subgraph IMG["Dockerfile · one image per target"]
+    img_api["target api · extras api, pdf, ofx"]
+    img_dashboard["target dashboard · extras ui, pdf, ofx"]
+    img_mcp["target mcp · extras mcp, ofx"]
+  end
+  subgraph COMPOSE["docker-compose.yml"]
+    svc_api["service api · 127.0.0.1:8000"]
+    svc_dashboard["service dashboard · 127.0.0.1:8050"]
+    svc_ollama["service ollama · profile llm · no ports"]
+  end
+  local_ollama["Ollama on the host · open-weight models"]
+  claude["Claude API · remote, opt-in"]
+  agent["Agent client · Claude Desktop / Claude Code"]
+  img_api --> svc_api
+  img_dashboard --> svc_dashboard
+  svc_api & svc_dashboard -.->|"provider ollama"| svc_ollama
+  run_dashboard & run_api & run_batch -.->|"provider ollama"| local_ollama
+  run_api & run_batch -.->|"only with ALLOW_REMOTE_LLM"| claude
+  agent -->|stdio| run_mcp
+  agent -->|"docker run -i"| img_mcp
+  classDef del fill:{{surface}},stroke:{{series-7}},stroke-width:2px,color:{{ink-primary}}
+  classDef img fill:{{surface}},stroke:{{series-1}},stroke-width:2px,color:{{ink-primary}}
+  classDef oss fill:{{surface}},stroke:{{good}},stroke-width:2px,color:{{ink-primary}}
+  classDef remote fill:{{surface}},stroke:{{critical}},stroke-width:2px,stroke-dasharray:5 4,color:{{ink-primary}}
+  class run_dashboard,run_api,run_mcp,run_batch,agent del
+  class img_api,img_dashboard,img_mcp,svc_api,svc_dashboard img
+  class svc_ollama,local_ollama oss
+  class claude remote
+</pre>
+    <div class="diagram-canvas" aria-hidden="true"></div>
+    <aside class="adv note diagram-offline" role="note"><p class="adv-label">NOTE</p><p>The diagram could not load. Use the component list below.</p></aside>
+    <ul class="node-list" aria-label="Deployment units (text view)">
+      <li><button type="button" class="node-chip" data-node="run_dashboard">finanllm dashboard</button></li>
+      <li><button type="button" class="node-chip" data-node="run_api">finanllm api</button></li>
+      <li><button type="button" class="node-chip" data-node="run_mcp">finanllm mcp</button></li>
+      <li><button type="button" class="node-chip" data-node="run_batch">batch commands</button></li>
+      <li><button type="button" class="node-chip" data-node="img_api">image: api</button></li>
+      <li><button type="button" class="node-chip" data-node="img_dashboard">image: dashboard</button></li>
+      <li><button type="button" class="node-chip" data-node="img_mcp">image: mcp</button></li>
+      <li><button type="button" class="node-chip" data-node="svc_api">compose: api</button></li>
+      <li><button type="button" class="node-chip" data-node="svc_dashboard">compose: dashboard</button></li>
+      <li><button type="button" class="node-chip" data-node="svc_ollama">compose: ollama</button></li>
+      <li><button type="button" class="node-chip" data-node="local_ollama">Ollama (host)</button></li>
+      <li><button type="button" class="node-chip" data-node="claude">Claude API</button></li>
+      <li><button type="button" class="node-chip" data-node="agent">Agent client</button></li>
+    </ul>
+  </figure>
+</section>
+
+<!-- ============================================================== 3 PATTERNS -->
+<section id="patterns" aria-labelledby="patterns-h">
+  <h2 id="patterns-h"><span class="num">3</span>Design patterns used and why</h2>
+  <p class="lead">Each pattern below solves a problem this project has. The <em>why</em> column says why the pattern was chosen here; the <em>trade-off</em> column says what it costs. Rows have stable links, for example <a href="#pattern-ports-and-adapters">#pattern-ports-and-adapters</a>.</p>
+  <div class="filter-row">
+    <label for="pattern-filter" class="small">Filter</label>
+    <input id="pattern-filter" type="search" placeholder="Type a word: cache, LLM, test, theme…" autocomplete="off">
+    <span id="pattern-count" class="small muted" aria-live="polite"></span>
+  </div>
+  <div class="table-wrap">
+  <table id="pattern-table">
+    <thead><tr><th>Pattern</th><th>Where</th><th>Problem solved</th><th>Why chosen here</th><th>Trade-off</th></tr></thead>
+    <tbody>
+      <tr class="pattern-row" id="pattern-ports-and-adapters" data-name="Ports and Adapters">
+        <td>Ports and Adapters (hexagonal)</td>
+        <td data-col="where"><code>src/finanllm/ports</code>, <code>src/finanllm/adapters</code>, <code>src/finanllm/services</code></td>
+        <td data-col="problem">The proof of concept mixed I/O, rules and UI in two scripts (D1, D6). Nothing was testable alone.</td>
+        <td data-col="why">The project's purpose is many integrations (CSV, OFX, Databricks, MCP, Kafka, three LLM providers). Each one becomes an adapter; the services never change.</td>
+        <td data-col="tradeoff">More files and indirection than a script. New contributors must learn the dependency rule (debt T5).</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-composition-root" data-name="Composition Root">
+        <td>Composition Root / dependency injection</td>
+        <td data-col="where"><code>src/finanllm/bootstrap.py</code> (<code>build_context</code>, <code>AppContext</code>)</td>
+        <td data-col="problem">Consumers would otherwise build adapters themselves and couple to concrete I/O.</td>
+        <td data-col="why">One place reads settings and wires adapters into services. API, UI, MCP and CLI receive an <code>AppContext</code>. Import-linter makes it the only importer of adapters.</td>
+        <td data-col="tradeoff">Manual wiring, no DI container. <code>bootstrap</code> imports every adapter module, so the CLI imports it lazily inside commands.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-repository" data-name="Repository">
+        <td>Repository</td>
+        <td data-col="where"><code>src/finanllm/ports/repository.py</code>, <code>src/finanllm/adapters/repository/memory.py</code></td>
+        <td data-col="problem">Services need storage and queries without knowing where data lives.</td>
+        <td data-col="why">Phase 1 keeps data in memory (smallest sufficient solution). The port lets DuckDB or Delta replace it in Phase 2 without touching consumers (debt T4).</td>
+        <td data-col="tradeoff">In-memory state is per process: the API and the dashboard do not share data, and a restart reloads the source.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-strategy" data-name="Strategy">
+        <td>Strategy</td>
+        <td data-col="where"><code>LLMClient</code> in <code>src/finanllm/ports/llm.py</code> with <code>src/finanllm/adapters/llm</code>; <code>TransactionSource</code> / <code>TransactionStream</code> in <code>src/finanllm/ports/sources.py</code></td>
+        <td data-col="problem">The classifier must work with a local model, a remote model or no model at all (D11).</td>
+        <td data-col="why">Ollama, Claude and the fake provider are interchangeable at runtime by one setting. Evaluation compares them on equal terms.</td>
+        <td data-col="tradeoff">The port is the lowest common denominator: provider features (token usage, effort) travel as optional attributes.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-factory" data-name="Factory">
+        <td>Factory (simple factory functions)</td>
+        <td data-col="where"><code>build_llm</code>, <code>build_source</code>, <code>build_eval_service</code> in <code>src/finanllm/bootstrap.py</code></td>
+        <td data-col="problem">The concrete class depends on configuration and on policy checks.</td>
+        <td data-col="why">The factory is the natural place for guards: it refuses the remote provider without <code>FINANLLM_ALLOW_REMOTE_LLM=true</code> (S2) and a Databricks source without a query.</td>
+        <td data-col="tradeoff">A <code>match</code> per kind must be edited for each new adapter; a plugin registry would avoid that but is not needed yet.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-anti-corruption-mapping" data-name="Adapter / anti-corruption mapping">
+        <td>Adapter / anti-corruption mapping</td>
+        <td data-col="where"><code>src/finanllm/adapters/sources/_mapping.py</code>, <code>src/finanllm/adapters/llm/_prompt.py</code>, <code>src/finanllm/api/schemas.py</code></td>
+        <td data-col="problem">Every source has its own columns, encodings and number formats (D4); LLMs return free text.</td>
+        <td data-col="why">One mapping turns rows into the canonical <code>Transaction</code> (Brazilian <code>,</code> decimals, optional id and category). One parser turns model JSON into validated <code>Prediction</code> objects. API DTOs keep <code>Decimal</code> inside and <code>float</code> at the edge.</td>
+        <td data-col="tradeoff">Extra conversion code at each boundary; mapping errors surface as skipped rows that are counted, not logged.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-registry" data-name="Registry / plugin">
+        <td>Registry / plugin</td>
+        <td data-col="where"><code>src/finanllm/ui/widgets/registry.py</code> (<code>@register</code>), <code>dashboard.toml</code></td>
+        <td data-col="problem">The old dashboard was one 258-line module (D6). Adding a chart meant editing it.</td>
+        <td data-col="why">A widget is one file with an id. Pages in <code>dashboard.toml</code> list ids, so layout is configuration. Widgets are pure render functions (debt T1 mitigation).</td>
+        <td data-col="tradeoff">Registration happens on import, so the widgets package must be imported before lookup; unknown ids fail at start-up.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-presenter" data-name="Presenter / view model">
+        <td>Presenter / view model</td>
+        <td data-col="where"><code>src/finanllm/presentation/presenters.py</code>, <code>src/finanllm/presentation/viewmodels.py</code></td>
+        <td data-col="problem">The dashboard and the PDF need the same numbers, labels and colors; formatting logic was duplicated.</td>
+        <td data-col="why">Presenters turn an <code>InsightsView</code> into renderer-neutral view models once. Dash and PDF render the same models; a React front end (approach A) can too.</td>
+        <td data-col="tradeoff">One more layer and more types; a renderer cannot use a value the presenter did not expose.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-design-tokens" data-name="Design tokens">
+        <td>Design tokens (semantic roles)</td>
+        <td data-col="where"><code>src/finanllm/presentation/tokens.py</code>, <code>src/finanllm/presentation/themes</code>, <code>src/finanllm/ui/assets/style.css</code></td>
+        <td data-col="problem">Restyling must not break the back end or the way data is exposed (author's request, spec §14.1).</td>
+        <td data-col="why">Renderers ask a <code>Theme</code> for roles (<code>surface</code>, <code>critical</code>, <code>series.1</code>). A new style is one TOML file. A test forbids color literals in renderers; this manual reuses the same values.</td>
+        <td data-col="tradeoff">A fixed role vocabulary: a design that needs a new role must change the protocol and every theme.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-cache-aside" data-name="Cache-aside">
+        <td>Cache-aside</td>
+        <td data-col="where"><code>PredictionCache</code> in <code>src/finanllm/services/classification.py</code></td>
+        <td data-col="problem">Classifying one transaction at a time with no cache was slow (D3); bank statements repeat the same merchants.</td>
+        <td data-col="why">The service looks up the normalized description, calls the model only on a miss and stores the answer. A cached hit sends nothing to any model.</td>
+        <td data-col="tradeoff">The cache file holds normalized descriptions in plain text, and it is not safe for concurrent writers.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-retry-fallback" data-name="Bounded retry with safe fallback">
+        <td>Bounded retry with safe fallback</td>
+        <td data-col="where"><code>ClassificationService._call_with_retries</code> in <code>src/finanllm/services/classification.py</code></td>
+        <td data-col="problem">A model can time out, return garbage, the wrong count or a category outside the list.</td>
+        <td data-col="why">One retry, then <code>Não categorizado</code> with the reason. Ingestion never fails because of a model (review focus 4).</td>
+        <td data-col="tradeoff">No back-off; a failure is visible only as a category and a rationale, not as an error.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-contract-tests" data-name="Contract tests">
+        <td>Contract tests</td>
+        <td data-col="where"><code>tests/contract/test_source_contract.py</code></td>
+        <td data-col="problem">Six source adapters must behave the same for the services.</td>
+        <td data-col="why">One parametrized suite runs against every source and asserts valid <code>Transaction</code> objects. A new adapter joins the list and inherits the checks.</td>
+        <td data-col="tradeoff">External systems are replaced by fakes (cursor, consumer, fixture MCP server); real-system behaviour is not covered.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-test-double" data-name="Test double (FakeLLM)">
+        <td>Test double (FakeLLM and fixtures)</td>
+        <td data-col="where"><code>src/finanllm/adapters/llm/fake.py</code>, <code>tests/fixtures/mcp_fixture_server.py</code></td>
+        <td data-col="problem">Tests and demos must never need a network, a model or a key (anti-goals X1, X2).</td>
+        <td data-col="why">The fake provider uses deterministic keyword rules. It is the demo default and an evaluation baseline (accuracy 0.812 on the golden set).</td>
+        <td data-col="tradeoff">The fake proves the plumbing, not model quality; real-model accuracy needs a manual evaluation run.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-settings-object" data-name="Settings object (12-factor)">
+        <td>Settings object (12-factor config)</td>
+        <td data-col="where"><code>src/finanllm/config.py</code>, <code>.env.example</code></td>
+        <td data-col="problem">Model, directory and date filter were hard-coded (D2).</td>
+        <td data-col="why">One typed <code>Settings</code> reads <code>FINANLLM_*</code> variables and <code>.env</code>. Secrets are <code>SecretStr</code> and never printed (S6). Defaults are the secure ones.</td>
+        <td data-col="tradeoff">Settings are read once at start-up; changing them needs a restart.</td>
+      </tr>
+      <tr class="pattern-row" id="pattern-fitness-function" data-name="Architecture fitness function">
+        <td>Architecture fitness function</td>
+        <td data-col="where"><code>[tool.importlinter]</code> in <code>pyproject.toml</code>, <code>tests/unit/ui/test_no_hex_literals.py</code>, <code>tests/docs/test_manual.py</code></td>
+        <td data-col="problem">Rules written only in documents erode with every change.</td>
+        <td data-col="why">CI fails when a layer imports the wrong package, a renderer hard-codes a color, or this manual cites a file, command or setting that does not exist.</td>
+        <td data-col="tradeoff">Some edges need explicit <code>ignored_imports</code> (for example <code>bootstrap</code> → adapters), which must be reviewed with care.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================== 4 NORMAL PROCEDURES -->
+<section id="procedures-normal" aria-labelledby="pn-h">
+  <h2 id="pn-h"><span class="num">4</span>Normal procedures</h2>
+
+  <div class="procedure" id="proc-install">
+    <h3><span class="proc-id">NP-1</span>Install</h3>
+    <p class="applies">Applies to: a new clone. Needs: Python 3.12 and uv.</p>
+    <ol>
+      <li>Install uv from <code>https://docs.astral.sh/uv/</code>.</li>
+      <li>Clone the repository and open its root folder in a terminal.</li>
+      <li>Run <code>uv sync --extra ui --extra api --extra pdf</code> for the dashboard, API and PDF.<span class="result">Result: uv creates <code>.venv</code> from <code>uv.lock</code>.</span></li>
+      <li>Run <code>uv run finanllm --help</code>.<span class="result">Result: the help lists ingest, classify, eval, dashboard, api, mcp, stream-demo and report.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (20 MB). <code>uv sync --all-extras</code> installs everything (89 packages, 307 MB) and is what CI uses.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-dashboard">
+    <h3><span class="proc-id">NP-2</span>Run the dashboard</h3>
+    <p class="applies">Needs: the <code>ui</code> extra (and <code>pdf</code> for the PDF button).</p>
+    <ol>
+      <li>Run <code>uv run finanllm dashboard</code>.<span class="result">Result: the terminal shows Dash running on 127.0.0.1:8050.</span></li>
+      <li>Open <code>http://127.0.0.1:8050</code> in a browser.</li>
+      <li>Select a page in the navigation bar: Visão geral, Categorias, Transações, Ao vivo, Classificador or Relatório.</li>
+      <li>Set the month range and categories in the filter bar.<span class="result">Result: every widget on every page uses the same filter.</span></li>
+      <li>Press the theme switch to change between light and dark.</li>
+      <li>Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop the server.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-api">
+    <h3><span class="proc-id">NP-3</span>Run the API and open this manual</h3>
+    <p class="applies">Needs: the <code>api</code> extra.</p>
+    <ol>
+      <li>Run <code>uv run finanllm api</code>.<span class="result">Result: the terminal prints the API key state and Uvicorn running on 127.0.0.1:8000.</span></li>
+      <li>Open <code>http://127.0.0.1:8000/docs</code> to see the OpenAPI pages.</li>
+      <li>Open <code>http://127.0.0.1:8000/manual</code> to use this manual with live demos.</li>
+      <li>Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop the server.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-classify">
+    <h3><span class="proc-id">NP-4</span>Classify descriptions from the CLI</h3>
+    <ol>
+      <li>Run <code>uv run finanllm classify "Pix - Recebido" "Uber *Trip"</code>.<span class="result">Result: each description prints with a category, a confidence and a rationale.</span></li>
+      <li>Set <code>FINANLLM_LLM_PROVIDER=ollama</code> in <code>.env</code> to use a local model instead of the fake.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-eval">
+    <h3><span class="proc-id">NP-5</span>Evaluate a provider</h3>
+    <ol>
+      <li>Run <code>uv run finanllm eval --provider fake --out reports</code>.<span class="result">Result: accuracy, macro-F1, per-category scores and a confusion matrix print and go to <code>reports</code>.</span></li>
+      <li>Add <code>--provider ollama</code> to compare a local model with the baseline in one report.</li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The golden set has 80 hand-labelled rows. The synthetic sample CSV is not ground truth: its expense labels are near random (D10, ADR 0005).</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-report">
+    <h3><span class="proc-id">NP-6</span>Export the executive PDF report</h3>
+    <p class="applies">Needs: the <code>pdf</code> extra.</p>
+    <ol>
+      <li>Run <code>uv run finanllm report --month-from 2024-01 --month-to 2024-06</code>.<span class="result">Result: the command prints the path of <code>finanllm-relatorio-&lt;date&gt;.pdf</code>.</span></li>
+      <li>Open the dashboard page Relatório and press Baixar PDF for the same report with the current filters.</li>
+      <li>Call <code>GET /report.pdf?start_month=2024-01</code> on the API for automated exports.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-stream">
+    <h3><span class="proc-id">NP-7</span>Watch a simulated stream</h3>
+    <ol>
+      <li>Run <code>uv run finanllm stream-demo --count 10</code>.<span class="result">Result: ten synthetic transactions print with their categories.</span></li>
+      <li>Set <code>FINANLLM_SOURCE=simulated</code> and run the dashboard to see the Ao vivo page update.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-gate">
+    <h3><span class="proc-id">NP-8</span>Run the quality gate</h3>
+    <p class="applies">Needs: <code>uv sync --all-extras</code> (dev group included).</p>
+    <ol>
+      <li>Run <code>uv run ruff check .</code> and <code>uv run ruff format --check .</code>.</li>
+      <li>Run <code>uv run mypy</code>.</li>
+      <li>Run <code>uv run lint-imports</code>.<span class="result">Result: 4 contracts kept, 0 broken.</span></li>
+      <li>Run <code>uv run pytest</code>.<span class="result">Result: all tests pass and the coverage table prints.</span></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================================================== 5 INTEGRATION PROCEDURES -->
+<section id="procedures-integration" aria-labelledby="pi-h">
+  <h2 id="pi-h"><span class="num">5</span>Integration procedures</h2>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The repository is in memory (ADR 0001, debt T4). <code>finanllm ingest</code> reads, classifies and reports counts, but nothing persists. To show a source in the dashboard or API, set <code>FINANLLM_SOURCE</code> and start that server.</p></aside>
+
+  <div class="procedure" id="proc-csv">
+    <h3><span class="proc-id">IP-1</span>CSV file</h3>
+    <ol>
+      <li>Copy <code>.env.example</code> to <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_CSV_PATH</code> to your file.</li>
+      <li>Set <code>FINANLLM_CSV_SEP=;</code> and <code>FINANLLM_CSV_DECIMAL=,</code> for a Brazilian bank export.</li>
+      <li>Run <code>uv run finanllm ingest --source csv</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Default columns are <code>Data</code>, <code>Valor</code>, <code>Descrição</code>, <code>Categoria</code> and optional <code>ID</code>. A UTF-8 BOM is accepted. Rows without an id get a deterministic hash, so a second load adds nothing.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-ofx">
+    <h3><span class="proc-id">IP-2</span>OFX statements</h3>
+    <ol>
+      <li>Run <code>uv sync --extra ofx</code>.</li>
+      <li>Put the <code>.ofx</code> files in one folder.</li>
+      <li>Run <code>uv run finanllm ingest --source ofx --path extratos</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
+      <li>Set <code>FINANLLM_SOURCE=ofx</code> and <code>FINANLLM_OFX_PATH</code> to use the folder in the dashboard.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-databricks">
+    <h3><span class="proc-id">IP-3</span>Databricks SQL</h3>
+    <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>The token gives access to your workspace. Keep it in <code>.env</code> only. Never commit it or paste it into a ticket.</p></aside>
+    <ol>
+      <li>Run <code>uv sync --extra databricks</code>.</li>
+      <li>Set <code>FINANLLM_DATABRICKS_HOST</code>, <code>FINANLLM_DATABRICKS_HTTP_PATH</code> and <code>FINANLLM_DATABRICKS_TOKEN</code> in <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_DATABRICKS_QUERY</code> to a query that returns date, amount and description columns.</li>
+      <li>Set <code>FINANLLM_SOURCE=databricks</code>.</li>
+      <li>Run <code>uv run finanllm ingest</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Optional columns <code>category</code> and <code>id</code> are used when present. Tests use a fake cursor; no test touches a real workspace.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-mcp-desktop">
+    <h3><span class="proc-id">IP-4</span>MCP server in Claude Desktop</h3>
+    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The agent receives amounts, dates and categories. Descriptions are redacted by default (<code>FINANLLM_MCP_REDACT_OUTPUT=true</code>). Keep <code>ingest_csv</code> disabled unless you need it.</p></aside>
+    <ol>
+      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Open <code>%APPDATA%\Claude\claude_desktop_config.json</code> in a text editor.</li>
+      <li>Add the <code>finanllm</code> entry below, with your repository path.</li>
+    </ol>
+<pre><code>{
+  "mcpServers": {
+    "finanllm": {
+      "command": "uv",
+      "args": ["--directory", "C:/path/to/FinanLLM", "run", "--extra", "mcp", "finanllm", "mcp"]
+    }
+  }
+}</code></pre>
+    <ol start="4">
+      <li>Restart Claude Desktop.<span class="result">Result: the tools get_summary, list_transactions, spending_by_category, monthly_trend, classify_transaction and ingest_csv appear.</span></li>
+      <li>Ask Claude for the spending by category of 2024.</li>
+    </ol>
+  </div>
+
+  <div class="procedure" id="proc-mcp-code">
+    <h3><span class="proc-id">IP-5</span>MCP server in Claude Code</h3>
+    <ol>
+      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Run <code>claude mcp add finanllm -- uv --directory C:/path/to/FinanLLM run --extra mcp finanllm mcp</code>.</li>
+      <li>Run <code>claude mcp list</code>.<span class="result">Result: <code>finanllm</code> is listed as connected.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p><code>list_transactions</code> returns at most <code>FINANLLM_MCP_MAX_ROWS</code> rows (default 500). Tool errors come back as MCP tool errors with a message, never as a stack trace.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-mcp-client">
+    <h3><span class="proc-id">IP-6</span>MCP client (another MCP server as a source)</h3>
+    <ol>
+      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Set <code>FINANLLM_SOURCE=mcp</code> in <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_MCP_COMMAND=python</code> and <code>FINANLLM_MCP_ARGS=["tests/fixtures/mcp_fixture_server.py"]</code> to try the fixture server.</li>
+      <li>Set <code>FINANLLM_MCP_TOOL</code> to the tool that returns transactions.</li>
+      <li>Run <code>uv run finanllm ingest</code>.<span class="result">Result: <code>read=3</code> for the fixture server.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Set <code>FINANLLM_MCP_URL</code> instead of the command for a streamable HTTP server. Set exactly one of the two.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-kafka">
+    <h3><span class="proc-id">IP-7</span>Kafka topic</h3>
+    <ol>
+      <li>Run <code>uv sync --extra kafka --extra ui</code>.</li>
+      <li>Set <code>FINANLLM_SOURCE=kafka</code>, <code>FINANLLM_KAFKA_BOOTSTRAP_SERVERS</code> and <code>FINANLLM_KAFKA_TOPIC</code> in <code>.env</code>.</li>
+      <li>Run <code>uv run finanllm dashboard</code> and open the Ao vivo page.</li>
+      <li>Send JSON messages such as <code>{"date": "2024-05-01", "amount": -12.5, "description": "Padaria"}</code>.<span class="result">Result: new rows appear in the live feed within one refresh.</span></li>
+    </ol>
+    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The consumer starts at the latest offset. Messages sent before the dashboard starts are not read. Malformed messages are skipped and counted.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-push">
+    <h3><span class="proc-id">IP-8</span>HTTP push</h3>
+    <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Without <code>FINANLLM_API_KEY</code> the POST routes accept any caller that reaches the port. Set a key before you bind to anything but 127.0.0.1.</p></aside>
+    <ol>
+      <li>Set <code>FINANLLM_API_KEY</code> in <code>.env</code>.</li>
+      <li>Run <code>uv run finanllm api</code>.</li>
+      <li>Send the request below with the same key in <code>X-API-Key</code>.<span class="result">Result: HTTP 201 with read, added and classified counts.</span></li>
+    </ol>
+<pre><code>curl -X POST http://127.0.0.1:8000/transactions \
+  -H "Content-Type: application/json" -H "X-API-Key: $KEY" \
+  -d '[{"date": "2024-05-01", "amount": "-9.90", "description": "Padaria"}]'</code></pre>
+  </div>
+
+  <div class="procedure" id="proc-ollama">
+    <h3><span class="proc-id">IP-9</span>Ollama (recommended model provider)</h3>
+    <ol>
+      <li>Install Ollama from <code>https://ollama.com</code>.</li>
+      <li>Run <code>ollama list</code>.<span class="result">Result: the command answers; the list can be empty.</span></li>
+      <li>Run <code>ollama pull llama3.1</code>.</li>
+      <li>Set <code>FINANLLM_LLM_PROVIDER=ollama</code> in <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_LLM_MODEL</code> only for a model other than <code>llama3.1</code>.</li>
+      <li>Run <code>uv run finanllm classify "Compra no Posto Shell"</code>.<span class="result">Result: rationale is not "LLM call failed".</span></li>
+      <li>Run <code>uv run finanllm eval --provider ollama --provider fake</code> to compare with the baseline.</li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ollama keeps every description on your machine. It is the default recommendation (ADR 0007). No opt-in flag is needed.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-claude">
+    <h3><span class="proc-id">IP-10</span>Claude (remote provider, opt-in)</h3>
+    <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Redacted descriptions leave your machine and a third party processes them. Person names are not redacted. Get the data owner's consent first.</p></aside>
+    <ol>
+      <li>Complete the checklist <a href="#checklist-remote-llm">Before using a remote LLM</a>.</li>
+      <li>Run <code>uv sync --extra anthropic</code>.</li>
+      <li>Set <code>FINANLLM_LLM_PROVIDER=anthropic</code> in <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_ALLOW_REMOTE_LLM=true</code> in <code>.env</code>.</li>
+      <li>Set <code>FINANLLM_ANTHROPIC_API_KEY</code> in <code>.env</code>.</li>
+      <li>Keep <code>FINANLLM_REDACT_PII=true</code>.</li>
+      <li>Run <code>uv run finanllm classify "Uber *Trip"</code>.<span class="result">Result: a category with rationale from the model.</span></li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The adapter default model is <code>claude-opus-5-5</code> with low effort and structured JSON output. Set <code>FINANLLM_LLM_MODEL</code> to change it.</p></aside>
+  </div>
+
+  <div class="procedure" id="proc-docker">
+    <h3><span class="proc-id">IP-11</span>Docker and compose</h3>
+    <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The images were not built on the author's machine (Docker daemon unavailable). Treat the first build as a verification run and report failures.</p></aside>
+    <ol>
+      <li>Start Docker Desktop and wait until the engine runs.</li>
+      <li>Run <code>docker compose up --build</code>.<span class="result">Result: services api and dashboard start.</span></li>
+      <li>Open <code>http://127.0.0.1:8050</code> for the dashboard.</li>
+      <li>Open <code>http://127.0.0.1:8000/manual</code> for this manual.</li>
+      <li>Run <code>docker compose --profile llm up --build</code> to add a local Ollama service.</li>
+      <li>Run <code>docker compose --profile llm exec ollama ollama pull llama3.1</code> once.</li>
+      <li>Set <code>FINANLLM_LLM_PROVIDER=ollama</code> and <code>FINANLLM_LLM_MODEL=llama3.1</code> in the <code>.env</code> next to the compose file.</li>
+      <li>Run <code>docker build --target mcp -t finanllm-mcp .</code> for the MCP image.</li>
+      <li>Use <code>docker run -i --rm finanllm-mcp</code> as the MCP command in the agent client.</li>
+    </ol>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ports publish on 127.0.0.1 only. The Ollama service has no published port. Images run as a non-root user. The wheel carries this manual as package data, so <code>/manual</code> works in the api image.</p></aside>
+  </div>
+</section>
+
+<!-- ============================================================== 6 ABNORMAL PROCEDURES -->
+<section id="procedures-abnormal" aria-labelledby="pa-h">
+  <h2 id="pa-h"><span class="num">6</span>Abnormal procedures</h2>
+  <p>Find the symptom in the left column. Check the probable cause. Do the action.</p>
+  <div class="table-wrap">
+  <table class="abnormal">
+    <thead><tr><th>Symptom</th><th>Probable cause</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td>Every category is <code>Não categorizado</code>; rationale says <code>LLM call failed: Ollama request failed</code>.</td><td>Ollama is not running, or the model is not pulled. On the author's machine <code>OLLAMA_MODELS</code> pointed to <code>E:\Models</code>, which did not exist (D11).</td><td>Start Ollama. Run <code>ollama list</code>. Create the models folder or unset <code>OLLAMA_MODELS</code>. Run <code>ollama pull llama3.1</code>. Use <code>FINANLLM_LLM_PROVIDER=fake</code> to demo meanwhile.</td></tr>
+      <tr><td><code>Error: The anthropic provider sends transaction descriptions to a third party; set FINANLLM_ALLOW_REMOTE_LLM=true …</code></td><td>Remote providers are opt-in (S2).</td><td>Use <code>ollama</code>, or complete the remote-LLM checklist and set <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</td></tr>
+      <tr><td><code>Missing extra: pip install "finanllm[ofx]"</code> (or another extra)</td><td>The optional dependency group for that feature is not installed.</td><td>Run <code>uv sync --extra &lt;name&gt;</code>, for example <code>uv sync --extra ofx</code>.</td></tr>
+      <tr><td>MCP tool error: <code>ingest_csv is disabled; set FINANLLM_MCP_ALLOW_INGEST=true to enable</code></td><td>Least privilege: ingest is off by default (S3).</td><td>Set <code>FINANLLM_MCP_ALLOW_INGEST=true</code> only if needed. Put the file inside <code>FINANLLM_INGEST_DIR</code> and pass a relative path.</td></tr>
+      <tr><td>MCP tool error: <code>path … is outside the allowed ingest directory</code></td><td>The path is absolute or resolves outside <code>FINANLLM_INGEST_DIR</code>.</td><td>Move the file into the ingest directory and pass its relative path.</td></tr>
+      <tr><td>HTTP 401 <code>Missing or invalid X-API-Key</code> on <code>POST /classify</code> or <code>POST /transactions</code></td><td><code>FINANLLM_API_KEY</code> is set on the server and the request has no matching header.</td><td>Send the key in the <code>X-API-Key</code> header. In the demos, type it in the API key field.</td></tr>
+      <tr><td>Uvicorn or Dash exits with <code>[Errno 10048]</code> or "address already in use"</td><td>Another process uses port 8000 or 8050.</td><td>Start with <code>--port</code> and a free port, or stop the other process (<code>Get-NetTCPConnection -LocalPort 8000</code> shows its PID).</td></tr>
+      <tr><td><code>docker compose</code> fails with "cannot connect to the Docker daemon" or a missing <code>dockerDesktopLinuxEngine</code> pipe</td><td>Docker Desktop is not running.</td><td>Start Docker Desktop, wait for the engine, run the command again.</td></tr>
+      <tr><td>Relatório page: the Baixar PDF button is disabled with a hint about the <code>pdf</code> extra</td><td><code>fpdf2</code> is not installed.</td><td>Run <code>uv sync --extra pdf</code> and restart the dashboard. <code>GET /report.pdf</code> answers 501 for the same cause.</td></tr>
+      <tr><td><code>Error: debug mode exposes the Werkzeug debugger; use --host 127.0.0.1</code></td><td><code>finanllm dashboard --debug</code> with a non-loopback host.</td><td>Use <code>--debug</code> only with <code>--host 127.0.0.1</code>. Never expose debug mode.</td></tr>
+      <tr><td><code>WARNING: binding to 0.0.0.0 exposes this server on the network</code></td><td>A wildcard host was chosen.</td><td>Complete the checklist <a href="#checklist-expose">Before exposing services</a>, or bind to 127.0.0.1.</td></tr>
+      <tr><td><code>GET /manual</code> answers 404 "Manual not found"</td><td>The installation has neither the packaged manual nor <code>docs/manual/index.html</code>.</td><td>Reinstall from a wheel built in the repository, or run from a source checkout.</td></tr>
+      <tr><td>Demos in this manual show "Recorded response"</td><td>The page was opened from a file or a static host, or the API is down.</td><td>Run <code>uv run finanllm api</code> and open <code>http://127.0.0.1:8000/manual</code>.</td></tr>
+      <tr><td>Diagrams do not draw; the NOTE about Mermaid shows</td><td>No access to the pinned CDN (offline, proxy or blocked script).</td><td>Use the component lists. Connect to the network and reload for diagrams.</td></tr>
+      <tr><td><code>finanllm ingest</code> prints "Nothing loaded: the source returned no transactions."</td><td>Wrong path, separator or decimal mark, or every row was malformed.</td><td>Check <code>FINANLLM_CSV_PATH</code>, <code>FINANLLM_CSV_SEP</code> and <code>FINANLLM_CSV_DECIMAL</code>.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================== 7 CHECKLISTS -->
+<section id="checklists" aria-labelledby="cl-h">
+  <h2 id="cl-h"><span class="num">7</span>Checklists</h2>
+  <p>Tick each line when the item is in the stated condition. Ticks are saved in this browser (local storage) and nowhere else. <button type="button" class="btn" id="reset-all-checklists">Reset all</button></p>
+  <div class="checklists">
+    <div class="checklist-card" id="checklist-preflight">
+      <header><h3>7.1 Pre-flight (before a demo)</h3><span class="progress" data-progress="preflight"></span></header>
+      <ul class="checklist" data-checklist="preflight">
+        <li><label><input type="checkbox" data-item="pf-uv"><span class="item">uv</span><span class="leader"></span><span class="state">INSTALLED</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-sync"><span class="item">Extras ui, api, pdf</span><span class="leader"></span><span class="state">SYNCED</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-gate"><span class="item">Quality gate (NP-8)</span><span class="leader"></span><span class="state">GREEN</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-provider"><span class="item">LLM provider</span><span class="leader"></span><span class="state">FAKE OR OLLAMA READY</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-ports"><span class="item">Ports 8000, 8050</span><span class="leader"></span><span class="state">FREE</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-dash"><span class="item">Dashboard pages</span><span class="leader"></span><span class="state">ALL SIX OPEN</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-pdf"><span class="item">Baixar PDF</span><span class="leader"></span><span class="state">DOWNLOADS</span></label></li>
+        <li><label><input type="checkbox" data-item="pf-manual"><span class="item">/manual demos</span><span class="leader"></span><span class="state">LIVE</span></label></li>
+      </ul>
+      <button type="button" class="btn" data-reset="preflight">Reset</button>
+    </div>
+    <div class="checklist-card" id="checklist-expose">
+      <header><h3>7.2 Before exposing services</h3><span class="progress" data-progress="expose"></span></header>
+      <ul class="checklist" data-checklist="expose">
+        <li><label><input type="checkbox" data-item="ex-key"><span class="item">FINANLLM_API_KEY</span><span class="leader"></span><span class="state">SET, LONG, RANDOM</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-proxy"><span class="item">Reverse proxy</span><span class="leader"></span><span class="state">TLS AND AUTH ON</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-get"><span class="item">GET routes (raw data)</span><span class="leader"></span><span class="state">BEHIND AUTH</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-dash"><span class="item">Dashboard (no auth)</span><span class="leader"></span><span class="state">BEHIND AUTH</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-debug"><span class="item">Dash debug mode</span><span class="leader"></span><span class="state">OFF</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-ingest"><span class="item">FINANLLM_MCP_ALLOW_INGEST</span><span class="leader"></span><span class="state">FALSE</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-env"><span class="item">.env in git</span><span class="leader"></span><span class="state">ABSENT</span></label></li>
+        <li><label><input type="checkbox" data-item="ex-data"><span class="item">Real data owner</span><span class="leader"></span><span class="state">CONSENTED</span></label></li>
+      </ul>
+      <button type="button" class="btn" data-reset="expose">Reset</button>
+    </div>
+    <div class="checklist-card" id="checklist-remote-llm">
+      <header><h3>7.3 Before using a remote LLM</h3><span class="progress" data-progress="remote-llm"></span></header>
+      <ul class="checklist" data-checklist="remote-llm">
+        <li><label><input type="checkbox" data-item="rl-local"><span class="item">Local Ollama option</span><span class="leader"></span><span class="state">CONSIDERED</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-consent"><span class="item">Data owner</span><span class="leader"></span><span class="state">CONSENTED</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-redact"><span class="item">FINANLLM_REDACT_PII</span><span class="leader"></span><span class="state">TRUE</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-names"><span class="item">Person names in data</span><span class="leader"></span><span class="state">REVIEWED</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-key"><span class="item">API key</span><span class="leader"></span><span class="state">IN .env ONLY</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-optin"><span class="item">FINANLLM_ALLOW_REMOTE_LLM</span><span class="leader"></span><span class="state">TRUE (DELIBERATE)</span></label></li>
+        <li><label><input type="checkbox" data-item="rl-budget"><span class="item">Token budget</span><span class="leader"></span><span class="state">AGREED</span></label></li>
+      </ul>
+      <button type="button" class="btn" data-reset="remote-llm">Reset</button>
+    </div>
+    <div class="checklist-card" id="checklist-release">
+      <header><h3>7.4 Release</h3><span class="progress" data-progress="release"></span></header>
+      <ul class="checklist" data-checklist="release">
+        <li><label><input type="checkbox" data-item="rel-gate"><span class="item">Quality gate</span><span class="leader"></span><span class="state">GREEN</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-ci"><span class="item">CI (Linux, Windows, core-only)</span><span class="leader"></span><span class="state">GREEN</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-eval"><span class="item">Eval report</span><span class="leader"></span><span class="state">REGENERATED</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-numbers"><span class="item">README and §12 numbers</span><span class="leader"></span><span class="state">MATCH LAST RUN</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-shots"><span class="item">Screenshots</span><span class="leader"></span><span class="state">CURRENT</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-docker"><span class="item">Docker images</span><span class="leader"></span><span class="state">BUILT AND STARTED</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-version"><span class="item">Version in pyproject and __init__</span><span class="leader"></span><span class="state">BUMPED</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-secrets"><span class="item">Secrets in the diff</span><span class="leader"></span><span class="state">NONE</span></label></li>
+      </ul>
+      <button type="button" class="btn" data-reset="release">Reset</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================== 8 DEMOS -->
+<section id="demos" aria-labelledby="demo-h">
+  <h2 id="demo-h"><span class="num">8</span>Try it (live demos)</h2>
+  <p class="lead">These cards call the API that serves this page. When there is no API (file, static host, server down), each card shows a <span class="badge recorded">RECORDED RESPONSE</span> captured from the real API on the sample data with the fake provider. A <span class="badge live">LIVE RESPONSE</span> comes from your server now.</p>
+  <form class="api-key-row" id="api-key-form" autocomplete="off">
+    <label for="api-key" class="small">X-API-Key (only if the server sets <code>FINANLLM_API_KEY</code>; kept in memory, never stored)</label>
+    <input id="api-key" type="password" autocomplete="off" placeholder="optional">
+  </form>
+  <div class="demos">
+    <div class="demo" data-demo="health">
+      <h3>Health</h3>
+      <span class="endpoint">GET /health</span>
+      <p class="small muted">Liveness and the number of loaded transactions.</p>
+      <div><button type="button" class="btn primary" data-run>Run</button></div>
+      <div class="demo-out" aria-live="polite"></div>
+    </div>
+    <div class="demo" data-demo="summary">
+      <h3>Summary</h3>
+      <span class="endpoint">GET /summary</span>
+      <p class="small muted">Income, expenses, balance and savings rate for all loaded data.</p>
+      <div><button type="button" class="btn primary" data-run>Run</button></div>
+      <div class="demo-out" aria-live="polite"></div>
+    </div>
+    <div class="demo" data-demo="classify">
+      <h3>Classify</h3>
+      <span class="endpoint">POST /classify · X-API-Key when configured</span>
+      <label class="small" for="classify-input">One description per line (up to 100)</label>
+      <textarea id="classify-input" data-input>Pix - Recebido - 02/08 23:06 86754897461584 EMPRESA
+Compra no Posto Shell - 14/05
+Uber *Trip - 03/06 22:41
+Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
+      <div><button type="button" class="btn primary" data-run>Run</button></div>
+      <div class="demo-out" aria-live="polite"></div>
+    </div>
+    <div class="demo" data-demo="redact">
+      <h3>Redact</h3>
+      <span class="endpoint">POST /redact · open, stores nothing</span>
+      <label class="small" for="redact-input">Text (up to 500 characters): see exactly what a model would receive</label>
+      <textarea id="redact-input" data-input maxlength="500">Pix enviado - CPF 123.456.789-09 - joao@email.com - (11) 98765-4321 - 12/04 03:01</textarea>
+      <div><button type="button" class="btn primary" data-run>Run</button></div>
+      <div class="demo-out" aria-live="polite"></div>
+    </div>
+  </div>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Dates and times (<code>12/04 03:01</code>) stay readable: no redaction pattern matches digit runs shorter than six. The classifier also needs the merchant words, so person names are not masked.</p></aside>
+</section>
+
+<!-- ============================================================== 9 DECISIONS -->
+<section id="decisions" aria-labelledby="dec-h">
+  <h2 id="dec-h"><span class="num">9</span>Decisions (architecture decision records)</h2>
+  <p>Each record states the context, the decision and its consequences. All were accepted on 2026-12-23. <button type="button" class="btn" id="adr-expand">Expand all</button> <button type="button" class="btn" id="adr-collapse">Collapse all</button></p>
+
+  <details class="adr" id="adr-0001">
+    <summary><span class="adr-num">ADR 0001</span>Dash instead of React (approach B)</summary>
+    <p class="meta">Status: accepted · Author's decision · Related: <a href="#roadmap-approach-a">approach A migration</a></p>
+    <h4>Context</h4>
+    <p>Three approaches were compared: A (FastAPI + MCP + React/TypeScript), B (end-to-end Python with Dash), C (keep Streamlit). The guiding principle is the smallest solution that solves the real problem.</p>
+    <h4>Decision</h4>
+    <p>Use approach B. The dashboard is Dash with a widget registry, one central callback and pure widget render functions. Approach A is the documented evolution path.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>One language and reuse of Plotly; it can run on Databricks Apps.</li>
+      <li>Accepted debt: T1 callbacks couple state and updates; T2 visuals limited to Dash/Plotly; T3 no front-end skills shown; T4 in-memory state per process; T5 steeper entry (ports plus callbacks); T6 two Python servers (Dash on Flask, FastAPI on ASGI).</li>
+      <li>Mitigations: central callback, widget registry, presentation layer and view models, repository port, this manual.</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0002">
+    <summary><span class="adr-num">ADR 0002</span>Ports and adapters, enforced by import-linter</summary>
+    <p class="meta">Status: accepted · Patterns: <a href="#pattern-ports-and-adapters">ports and adapters</a>, <a href="#pattern-composition-root">composition root</a>, <a href="#pattern-fitness-function">fitness function</a></p>
+    <h4>Context</h4>
+    <p>The proof of concept had no functions and mixed I/O with rules (D1, D6). The project must show many integrations without touching its core.</p>
+    <h4>Decision</h4>
+    <p><code>domain</code> imports nothing from the project; <code>services</code> import <code>domain</code> and <code>ports</code>; delivery layers never import adapters. <code>bootstrap</code> is the only module that wires adapters; that edge is the one listed in <code>ignored_imports</code>. Four import-linter contracts enforce the rule in CI.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Every adapter is testable alone with fakes; services have no I/O.</li>
+      <li>Ignored imports are explicit and per contract (ruling R16), with no global TYPE_CHECKING exclusion.</li>
+      <li>More modules to navigate; diagrams in <a href="#architecture">section 2</a> compensate.</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0003">
+    <summary><span class="adr-num">ADR 0003</span>LLM provider abstraction and evaluation</summary>
+    <p class="meta">Status: accepted · Patterns: <a href="#pattern-strategy">strategy</a>, <a href="#pattern-retry-fallback">retry with fallback</a>, <a href="#pattern-cache-aside">cache-aside</a></p>
+    <h4>Context</h4>
+    <p>The old classifier called one hard-coded model one transaction at a time, with no structured output and no measurement (D2, D3).</p>
+    <h4>Decision</h4>
+    <p>A port <code>LLMClient.classify(batch, categories)</code> with three adapters: <code>OllamaLLM</code> (JSON-schema <code>format</code>), <code>AnthropicLLM</code> (<code>output_config</code> JSON schema) and <code>FakeLLM</code>. The service batches (20), caches, validates, retries once and falls back to <code>Não categorizado</code>. <code>finanllm eval</code> scores providers on a golden set.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Providers are swappable by one setting and comparable by one command.</li>
+      <li>A wrong or failed answer never breaks ingestion; it shows as an uncategorized row with a reason.</li>
+      <li>Token usage on refused or garbage calls is not counted (known limitation).</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0004">
+    <summary><span class="adr-num">ADR 0004</span>FastAPI in Phase 1</summary>
+    <p class="meta">Status: accepted · Author's decision</p>
+    <h4>Context</h4>
+    <p>Approach B does not need an HTTP API for its own dashboard. A layer with no consumer is an anti-goal (X5) unless it is acknowledged.</p>
+    <h4>Decision</h4>
+    <p>Ship FastAPI now over the same services, with named consumers: HTTP push ingestion (<code>POST /transactions</code>), the PDF route (<code>GET /report.pdf</code>), this manual and its demos (<code>/manual</code>, <code>POST /redact</code>), and the future React front end.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Approach A can start from an API that already exists and is tested.</li>
+      <li>Two server processes (debt T6); mounting Dash under FastAPI is on the backlog.</li>
+      <li>POST routes need an API key when configured (S4).</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0005">
+    <summary><span class="adr-num">ADR 0005</span>Curated golden set instead of the synthetic CSV</summary>
+    <p class="meta">Status: accepted</p>
+    <h4>Context</h4>
+    <p>In the synthetic sample, agreement between description prefix and expense category is about 20 %: "Cobrança de I.O.F." appears under every category (D10). It cannot measure accuracy.</p>
+    <h4>Decision</h4>
+    <p>Score providers against <code>data/sample/golden_labels.csv</code>, 80 descriptions labelled by hand with coherent labels.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Accuracy and macro-F1 mean something; the fake baseline scores 0.812 and 0.784.</li>
+      <li>Five rows are ambiguous (for example dividends as Receitas); they are on the backlog for review.</li>
+      <li>The sample CSV remains the demo data set only.</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0006">
+    <summary><span class="adr-num">ADR 0006</span>MCP as both server and client</summary>
+    <p class="meta">Status: accepted · Author's decision</p>
+    <h4>Context</h4>
+    <p>The portfolio must show integration with AI agents in both directions.</p>
+    <h4>Decision</h4>
+    <p>The server (<code>src/finanllm/mcp/server.py</code>, stdio) exposes read-only tools and an opt-in <code>ingest_csv</code>; errors are MCP tool errors. The client (<code>src/finanllm/adapters/sources/mcp_source.py</code>) reads transactions from another server over stdio or streamable HTTP.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Least privilege by default (S3); output descriptions are redacted (ruling R11).</li>
+      <li>Sync tools block the event loop during a call; acceptable for stdio with one client.</li>
+      <li>The client uses <code>asyncio.run</code>, so it cannot be called from inside a running loop.</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0007">
+    <summary><span class="adr-num">ADR 0007</span>Open-source models first and data minimization</summary>
+    <p class="meta">Status: accepted · Author's request · Controls: <a href="#security">S1–S6</a></p>
+    <h4>Context</h4>
+    <p>Bank descriptions can carry CPF, e-mails, phones and account numbers. The author asked that models see only what they need and that open-source models come first.</p>
+    <h4>Decision</h4>
+    <p>Only the redacted description reaches any model; amounts, dates and ids never leave the process. Ollama (local, open weights) is the recommended provider and is listed first. Claude is supported but refused unless <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>Safe defaults: a fresh install cannot send data to a third party.</li>
+      <li>Redaction is best effort, not anonymization: person names stay.</li>
+      <li>Claude's quality is available to operators who opt in deliberately.</li>
+    </ul>
+  </details>
+
+  <details class="adr" id="adr-0008">
+    <summary><span class="adr-num">ADR 0008</span>Presentation layer with design tokens, multi-page Dash, PDF renderer</summary>
+    <p class="meta">Status: accepted · Author's request · Patterns: <a href="#pattern-design-tokens">design tokens</a>, <a href="#pattern-presenter">presenter</a>, <a href="#pattern-registry">registry</a></p>
+    <h4>Context</h4>
+    <p>The author wanted visual changes without breaking the back end, several dashboard pages and a PDF for management.</p>
+    <h4>Decision</h4>
+    <p>Three zones (back end, policies, front end). <code>presentation</code> holds the token protocol (<code>light</code>, <code>dark</code>, <code>print</code> themes), policies (color, format, accessibility) and view models with role names. Pages come from <code>dashboard.toml</code>. The PDF is drawn by <code>fpdf2</code> from <code>ReportModel</code> with the <code>print</code> theme.</p>
+    <h4>Consequences</h4>
+    <ul>
+      <li>A new style is one TOML; a new front end is one renderer. A test forbids color literals in renderers.</li>
+      <li>Dash CSS variables are mapped to tokens (ruling R15); the transactions table keeps ISO dates to stay sortable (ruling R13).</li>
+      <li>No headless browser is needed for the PDF; charts are vector shapes.</li>
+    </ul>
+  </details>
+</section>
+
+<!-- ============================================================== 10 SECURITY -->
+<section id="security" aria-labelledby="sec-h">
+  <h2 id="sec-h"><span class="num">10</span>Security controls</h2>
+  <p class="lead">Design goal: models see only the data they need, remote services are opt-in, and the defaults are the secure values. <code>SECURITY.md</code> holds the same threat model for GitHub readers.</p>
+  <table>
+    <thead><tr><th>Boundary</th><th>Risk</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>LLM provider</td><td>Data leaves the process</td><td><a href="#security-s1">S1</a>, <a href="#security-s2">S2</a></td></tr>
+      <tr><td>MCP clients (agents)</td><td>Over-broad tool use, file reads</td><td><a href="#security-s3">S3</a></td></tr>
+      <tr><td>HTTP clients</td><td>Unauthorized writes</td><td><a href="#security-s4">S4</a></td></tr>
+      <tr><td>Input files and descriptions</td><td>Prompt injection, malformed data</td><td><a href="#security-s5">S5</a></td></tr>
+      <tr><td>Configuration</td><td>Secret leakage</td><td><a href="#security-s6">S6</a></td></tr>
+    </tbody>
+  </table>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Id</th><th>Control</th><th>Setting (secure default)</th><th>Code and evidence</th></tr></thead>
+    <tbody>
+      <tr id="security-s1"><td><strong>S1</strong></td><td>Data minimization: only the description goes to a model, after redaction of CNPJ, CPF, e-mail, card, phone and runs of 6+ digits. The same redaction applies to MCP outputs.</td><td><code>FINANLLM_REDACT_PII=true</code>, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code></td><td><code>src/finanllm/services/redaction.py</code>; <code>tests/unit/services/test_redaction.py</code></td></tr>
+      <tr id="security-s2"><td><strong>S2</strong></td><td>Remote LLMs are opt-in: the factory refuses <code>anthropic</code> with a <code>ConfigError</code>.</td><td><code>FINANLLM_ALLOW_REMOTE_LLM=false</code></td><td><code>build_llm</code> in <code>src/finanllm/bootstrap.py</code>; <code>tests/integration/test_bootstrap.py</code></td></tr>
+      <tr id="security-s3"><td><strong>S3</strong></td><td>Least-privilege MCP: read-only tools; <code>ingest_csv</code> off; relative paths inside one directory; rows capped; description length capped at 500.</td><td><code>FINANLLM_MCP_ALLOW_INGEST=false</code>, <code>FINANLLM_INGEST_DIR=data</code>, <code>FINANLLM_MCP_MAX_ROWS=500</code></td><td><code>src/finanllm/mcp/server.py</code>; <code>tests/integration/test_mcp_server.py</code></td></tr>
+      <tr id="security-s4"><td><strong>S4</strong></td><td>API: loopback bind; POST routes need <code>X-API-Key</code> when a key is set (constant-time compare, 401 otherwise). <code>POST /redact</code> stays open: it reads and stores no data.</td><td><code>FINANLLM_API_HOST=127.0.0.1</code>, <code>FINANLLM_API_KEY</code> (unset)</td><td><code>src/finanllm/api/deps.py</code>; <code>tests/integration/test_api.py</code>, <code>tests/integration/test_api_manual.py</code></td></tr>
+      <tr id="security-s5"><td><strong>S5</strong></td><td>Prompt-injection containment: descriptions sit in a delimited block with <code>&lt;</code> and <code>&gt;</code> escaped; output is schema-constrained to the allowed categories.</td><td>Always on</td><td><code>src/finanllm/adapters/llm/_prompt.py</code>; <code>tests/unit/adapters/test_prompt.py</code></td></tr>
+      <tr id="security-s6"><td><strong>S6</strong></td><td>Secrets only from the environment or <code>.env</code> as <code>SecretStr</code>; never logged or shown in <code>repr</code>; <code>.env</code> is git-ignored.</td><td><code>FINANLLM_API_KEY</code>, <code>FINANLLM_ANTHROPIC_API_KEY</code>, <code>FINANLLM_DATABRICKS_TOKEN</code></td><td><code>src/finanllm/config.py</code>; <code>tests/unit/test_config.py</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Known limits: person names, free-text addresses and 4–5 digit numbers are not redacted. The prediction cache stores normalized descriptions in plain text. GET routes return raw data to any HTTP client that reaches them. There is no per-user authentication, rate limiting or TLS.</p></aside>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>This page loads one external script: Mermaid 11.17.2 from jsDelivr, pinned with a SHA-384 integrity hash. The demos call only the same origin. The API key field is never stored.</p></aside>
+</section>
+
+<!-- ============================================================== 11 ROADMAP -->
+<section id="roadmap" aria-labelledby="rm-h">
+  <h2 id="rm-h"><span class="num">11</span>Roadmap</h2>
+  <p>Phase 1 (this design) is delivered; see <a href="#improvements">section 12</a>. The phases below come from the design spec, adjusted for what Phase 1 already delivered.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Phase</th><th>Goal</th><th>Approach A/B relevance</th><th>Acceptance criteria</th></tr></thead>
+    <tbody>
+      <tr><td><strong>2 — Data</strong></td><td>DuckDB repository; Delta Lake / Unity Catalog via Databricks; incremental ingestion; anomaly and recurring-payment detection.</td><td>Both. Removes debt T4 (state per process) for B and is a prerequisite for A.</td><td>A DuckDB adapter passes the repository contract tests; API and dashboard share data across restarts; detection rules have unit tests on the golden data.</td></tr>
+      <tr><td><strong>3 — Agents</strong></td><td>Natural-language insights agent ("why did I spend more in May?") over the MCP tools; traces and cost per call; prompt and version registry.</td><td>Both; uses the MCP server and services only.</td><td>The agent answers from tool results only; every call is traced with tokens and latency; prompt versions appear in eval reports.</td></tr>
+      <tr><td><strong>4 — Approach A</strong></td><td>React/TypeScript + ECharts over the existing API; deploy on Databricks Apps; real authentication.</td><td>A. See the migration plan below.</td><td>Each registered widget has a React component fed by an endpoint; Dash can be removed with no service change; login replaces the shared API key.</td></tr>
+      <tr><td><strong>5 — Product</strong></td><td>Multi-user, budgets and goals. (The PDF report planned here was delivered in Phase 1.)</td><td>Easier on A (auth, per-user state).</td><td>Per-user data isolation tests; budget alerts in the dashboard and the PDF.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3 id="roadmap-approach-a">11.1 Approach A migration</h3>
+  <p>The services and the API do not change. The migration replaces only the Dash renderer.</p>
+  <div class="procedure" id="proc-migrate-a">
+    <h3><span class="proc-id">RM-1</span>Migrate the dashboard to React</h3>
+    <ol>
+      <li>Add one API endpoint per widget id that returns its view model as JSON.</li>
+      <li>Serve <code>dashboard.toml</code> pages and the active theme tokens from the API.</li>
+      <li>Write one React component per view model type: KPI tile, series chart, bar list, table.</li>
+      <li>Generate CSS custom properties from the same theme TOML files.</li>
+      <li>Run Dash and React side by side until every page is ported.</li>
+      <li>Remove <code>src/finanllm/ui</code> and the <code>ui</code> extra.<span class="result">Result: debt T1, T2, T3 and T6 are closed.</span></li>
+    </ol>
+  </div>
+
+  <h3>11.2 Backlog (deferred review findings)</h3>
+  <table>
+    <thead><tr><th>Area</th><th>Item</th></tr></thead>
+    <tbody>
+      <tr><td>Concurrency</td><td>The <code>contains</code> → <code>add_many</code> check-then-act window can waste one model call under concurrent ingestion. The prediction cache has no lock under the API's thread pool.</td></tr>
+      <tr><td>Sources</td><td>OFX aborts a whole file on one blank description (CSV skips and counts); OFX FITID collisions across accounts; skipped rows are counted but not logged.</td></tr>
+      <tr><td>Classifier</td><td>No retry back-off; custom FakeLLM rules are case and accent sensitive; five ambiguous golden rows need review.</td></tr>
+      <tr><td>API</td><td><code>/health</code> materializes all rows to count them.</td></tr>
+      <tr><td>Docker / CI</td><td>Deps-first layer (<code>--no-install-project</code>); pin the Ollama image; drop <code>--chown</code> on the venv copy; forward the remote-LLM variables in compose; core-only CI with <code>uv run --no-dev --frozen</code>; pre-commit ruff as a local hook.</td></tr>
+      <tr><td>UI</td><td>Browser-level tests of the theme toggle; move from the deprecated DataTable to dash-ag-grid; ISO dates in the sortable table (ruling R13).</td></tr>
+      <tr><td>Servers</td><td>Mount Dash under FastAPI to close debt T6 before approach A.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================== 12 IMPROVEMENTS -->
+<section id="improvements" aria-labelledby="imp-h">
+  <h2 id="imp-h"><span class="num">12</span>Improvements report (verified)</h2>
+  <p class="lead">Only facts measured on 2026-12-23 on the author's Windows machine. Commits are on <code>feat/arquitetura-modular</code> (<code>git log main..HEAD</code>).</p>
+  <div class="kpis">
+    <div class="kpi"><div class="v">548</div><div class="k">tests passing (<code>uv run pytest</code>)</div></div>
+    <div class="kpi"><div class="v">98 %</div><div class="k">line coverage of <code>finanllm</code></div></div>
+    <div class="kpi"><div class="v">0.812</div><div class="k">fake-provider accuracy, golden set n = 80</div></div>
+    <div class="kpi"><div class="v">0.784</div><div class="k">fake-provider macro-F1</div></div>
+    <div class="kpi"><div class="v">4 / 4</div><div class="k">import contracts kept</div></div>
+    <div class="kpi"><div class="v">41</div><div class="k">commits on the branch before this manual</div></div>
+  </div>
+
+  <h3>12.1 Diagnosis of the proof of concept</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>Finding</th><th>Change</th><th>Evidence</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Classifier was a script with no functions.</td><td>Package <code>finanllm</code> with domain, ports, services and adapters; legacy scripts removed.</td><td><code>tests/unit/services/test_classification.py</code>; d66c272, b04aaaa</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D2</td><td>Model, OFX folder and date filter hard-coded.</td><td>Typed <code>Settings</code> from <code>FINANLLM_*</code> and <code>.env.example</code>.</td><td><code>tests/unit/test_config.py</code>; 451e530, 705e998</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D3</td><td>One call per transaction, no cache, no structured output.</td><td>Batches of 20, cache-aside, JSON-schema output for Ollama and Claude, one bounded retry, evaluation harness.</td><td><code>tests/unit/adapters/test_ollama_llm.py</code>, <code>tests/unit/adapters/test_anthropic_llm.py</code>; d66c272, c4e99ce, 216bf25, 758108b</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D4</td><td>Classifier and dashboard used different files and columns.</td><td>One <code>Transaction</code> model; shared row mapping; CSV ignores <code>index</code>, <code>ID</code> optional.</td><td><code>tests/contract/test_source_contract.py</code>; 083b3d5, ced0eec</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D5</td><td>11 vs 12 category lists.</td><td>One <code>Category</code> enum: 12 categories plus <code>Não categorizado</code>.</td><td><code>tests/unit/domain/test_categories.py</code>; 083b3d5</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D6</td><td>258-line dashboard module mixing everything.</td><td>Widget registry, central callback, presentation layer, multi-page app.</td><td><code>tests/unit/ui/test_widgets.py</code>, <code>tests/integration/test_dash_pages.py</code>; e370663, 6cd830a, f0135f5</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D7</td><td>PDF silently broken (undeclared kaleido, swallowed error).</td><td>Vector PDF with <code>fpdf2</code> (extra <code>pdf</code>); missing extra is visible (disabled button, HTTP 501, CLI hint).</td><td><code>tests/unit/reports/test_pdf.py</code>; f31f6e6, d507fc3; sample <code>docs/assets/report-sample.pdf</code></td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D8</td><td>No pyproject, lockfile, tests, lint or CI.</td><td><code>pyproject.toml</code>, <code>uv.lock</code>, ruff, mypy (strict on core), import-linter, pytest, pre-commit, GitHub Actions on Linux and Windows plus a core-only job.</td><td>Local gate green (numbers above); 92af5a0, cc7c0a7</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D9</td><td>README pointed to a file that did not exist.</td><td>Recruiter-facing README with a verified quickstart and links into this manual.</td><td>b04aaaa, 304b4f9</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D10</td><td>Synthetic labels near random; no ground truth.</td><td>Golden set of 80 hand-labelled rows; <code>finanllm eval</code> with accuracy, macro-F1 and confusion matrix.</td><td><code>tests/unit/services/test_evaluation.py</code>; 758108b; fake 0.812 / 0.784</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D11</td><td>No local model available (missing <code>E:\Models</code>).</td><td>Offline fake provider as demo default; tests never touch a model or network.</td><td>Full suite runs offline; d66c272</td><td><span class="status partial">Mitigated</span> (real-model eval not run)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>12.2 Author requests</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Request</th><th>Change</th><th>Evidence</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>§12 Security: models see only what they need</td><td>Controls S1–S6, <code>SECURITY.md</code>, <a href="#adr-0007">ADR 0007</a>.</td><td><code>tests/unit/services/test_redaction.py</code>, <code>tests/integration/test_mcp_server.py</code>; 0341f44, 49c0fda</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§12 Open-source models first</td><td>Ollama first in CLI help, docs and compose profile; Claude opt-in.</td><td><code>src/finanllm/cli.py</code> (<code>Provider</code>); 0341f44, cc7c0a7</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§13.1 Lean dependencies</td><td>Core of four libraries; every layer and integration is an extra.</td><td>core 22 packages / 20 MB; api+pdf+ofx 35 / 63 MB; mcp+ofx 48 / 64 MB; ui+pdf+ofx 52 / 146 MB; all 89 / 307 MB; <code>tests/unit/test_extras.py</code>; cc7c0a7</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§13.2 Docker images</td><td>Multi-stage <code>Dockerfile</code> (targets api, dashboard, mcp; non-root) and <code>docker-compose.yml</code> with an <code>llm</code> profile.</td><td>cc7c0a7; files reviewed</td><td><span class="status partial">Written, not built</span></td></tr>
+      <tr><td>§13.3 Repository presentation</td><td>README with badges and screenshots; MIT chosen by the author.</td><td>b04aaaa, 304b4f9</td><td><span class="status partial">GitHub description, topics and LICENSE pending author confirmation</span></td></tr>
+      <tr><td>§14.1 Styling protocol, three zones</td><td><code>presentation</code> package: tokens, themes, policies, view models; no color literals in renderers.</td><td><code>tests/unit/presentation/test_tokens.py</code>, <code>tests/unit/ui/test_no_hex_literals.py</code>; 6cd830a, 4fed8dd</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§14.2 Multi-page dashboard</td><td>Six pages from <code>dashboard.toml</code>, persistent filters, light/dark switch, classifier page.</td><td><code>tests/integration/test_dash_pages.py</code>; f0135f5, 7980e91; <code>docs/assets/dashboard-dark.png</code></td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§14.3 PDF executive report</td><td>Dashboard button, <code>GET /report.pdf</code>, <code>finanllm report</code>.</td><td><code>tests/unit/reports/test_pdf.py</code>, <code>tests/integration/test_cli.py</code>; f31f6e6, d507fc3, ba8ce99</td><td><span class="status done">Done</span></td></tr>
+      <tr><td>§14.4 Interactive manual</td><td>This page, served at <code>/manual</code>, plus <code>POST /redact</code>.</td><td><code>tests/docs/test_manual.py</code>, <code>tests/integration/test_api_manual.py</code>; screenshot <code>docs/assets/manual.png</code></td><td><span class="status done">Done</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>12.3 Not verified</h3>
+  <ul>
+    <li>Docker images were not built or started: the Docker daemon was not available.</li>
+    <li>Ollama and Claude evaluations were not run: no local model and no API key on this machine. Only the fake baseline is measured.</li>
+    <li>GitHub Actions runs were not observed for this branch; the local gate is the evidence.</li>
+    <li>Browser end-to-end tests (theme toggle, diagram clicks, checklists, demos) are not automated. This page was checked by a headless Edge screenshot.</li>
+    <li>Databricks, Kafka and Claude Desktop were exercised through fakes and in-process MCP clients, not against real systems.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+<aside id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" aria-hidden="true">
+  <header>
+    <div>
+      <div class="zone" id="panel-zone"></div>
+      <h3 id="panel-title">Component</h3>
+    </div>
+    <button type="button" class="btn" id="panel-close" aria-label="Close panel">Close</button>
+  </header>
+  <h4>Responsibilities</h4>
+  <ul id="panel-resp"></ul>
+  <h4>Key files</h4>
+  <ul id="panel-files" class="files"></ul>
+  <h4>Patterns</h4>
+  <ul id="panel-patterns"></ul>
+</aside>
+
+<script type="application/json" id="arch-nodes">
+{
+  "domain": {"title": "domain", "zone": "Back end", "responsibilities": ["Transaction entity (frozen, Decimal money) and the 13 categories.", "Pure metrics: summary, by category, top N, monthly trend, month over month.", "Transaction filters. Imports nothing from finanllm."], "files": ["src/finanllm/domain/transaction.py", "src/finanllm/domain/categories.py", "src/finanllm/domain/metrics.py", "src/finanllm/domain/filters.py"], "patterns": ["ports-and-adapters"]},
+  "ports": {"title": "ports", "zone": "Back end", "responsibilities": ["Protocols the services depend on: TransactionSource, TransactionStream, TransactionRepository, LLMClient.", "Prediction model returned by every provider."], "files": ["src/finanllm/ports/sources.py", "src/finanllm/ports/repository.py", "src/finanllm/ports/llm.py"], "patterns": ["ports-and-adapters", "strategy", "repository"]},
+  "services": {"title": "services", "zone": "Back end", "responsibilities": ["Use cases, the single entry points for every consumer.", "Ingestion with dedupe, classification with cache and retries, insights, evaluation, redaction."], "files": ["src/finanllm/services/ingestion.py", "src/finanllm/services/classification.py", "src/finanllm/services/insights.py", "src/finanllm/services/evaluation.py", "src/finanllm/services/redaction.py"], "patterns": ["ports-and-adapters", "cache-aside", "retry-fallback"]},
+  "adapters": {"title": "adapters", "zone": "Back end", "responsibilities": ["All I/O behind the ports: CSV, OFX, Databricks, MCP client, simulated stream, Kafka.", "LLM providers: Ollama, Claude, fake. In-memory repository.", "Imported only by bootstrap (and tests)."], "files": ["src/finanllm/adapters/sources", "src/finanllm/adapters/llm", "src/finanllm/adapters/repository/memory.py"], "patterns": ["ports-and-adapters", "anti-corruption-mapping", "strategy", "test-double"]},
+  "presentation": {"title": "presentation", "zone": "Policies", "responsibilities": ["Design-token protocol (Theme) and theme TOML files: light, dark, print.", "Policies: category to color slot, pt-BR money and dates, identity never by color alone.", "Presenters that build renderer-neutral view models from an InsightsView."], "files": ["src/finanllm/presentation/tokens.py", "src/finanllm/presentation/policies.py", "src/finanllm/presentation/presenters.py", "src/finanllm/presentation/viewmodels.py", "src/finanllm/presentation/themes/light.toml"], "patterns": ["design-tokens", "presenter"]},
+  "ui": {"title": "ui (Dash)", "zone": "Front end · delivery", "responsibilities": ["Multi-page dashboard: shell, navigation, filter bar, one central callback.", "Widgets are pure render functions selected by dashboard.toml.", "Plotly and table styling derived from the theme; CSS uses var(--role) only."], "files": ["src/finanllm/ui/app.py", "src/finanllm/ui/pages.py", "src/finanllm/ui/widgets/registry.py", "src/finanllm/ui/figures.py", "src/finanllm/ui/assets/style.css"], "patterns": ["registry", "presenter", "design-tokens"]},
+  "reports": {"title": "reports (PDF)", "zone": "Front end", "responsibilities": ["Executive PDF from ReportModel with the print theme.", "Vector charts drawn with fpdf2; no headless browser.", "Reads view models only (import contract)."], "files": ["src/finanllm/reports/pdf.py"], "patterns": ["presenter", "design-tokens"]},
+  "api": {"title": "api (FastAPI)", "zone": "Delivery", "responsibilities": ["REST routes over the services through AppContext.", "Push ingestion, classification, redaction, PDF route, health and this manual.", "API-key guard on POST /transactions and POST /classify."], "files": ["src/finanllm/api/app.py", "src/finanllm/api/deps.py", "src/finanllm/api/schemas.py"], "patterns": ["anti-corruption-mapping", "composition-root"]},
+  "mcp": {"title": "mcp (server)", "zone": "Delivery", "responsibilities": ["Six MCP tools over stdio for agents.", "Least privilege: read-only by default, opt-in ingest_csv inside one directory, capped rows, redacted descriptions."], "files": ["src/finanllm/mcp/server.py"], "patterns": ["composition-root"]},
+  "cli": {"title": "cli (Typer)", "zone": "Delivery · top layer", "responsibilities": ["One entry point: ingest, classify, eval, dashboard, api, mcp, stream-demo, report.", "Imports delivery layers lazily; expected errors print one line and exit 1."], "files": ["src/finanllm/cli.py"], "patterns": ["composition-root"]},
+  "bootstrap": {"title": "bootstrap", "zone": "Composition root", "responsibilities": ["Builds adapters from Settings and returns an AppContext.", "Refuses the remote provider without opt-in.", "Loads initial data and starts streams on a daemon thread."], "files": ["src/finanllm/bootstrap.py"], "patterns": ["composition-root", "factory", "strategy"]},
+  "config": {"title": "config", "zone": "Composition root", "responsibilities": ["Typed Settings from FINANLLM_ variables and .env.", "Secrets as SecretStr; secure defaults."], "files": ["src/finanllm/config.py"], "patterns": ["settings-object"]},
+  "contracts": {"title": "import-linter contracts", "zone": "Quality gate", "responsibilities": ["Domain is a leaf.", "Layered architecture: cli, then api | ui | mcp, reports, bootstrap | presentation, services, ports, domain.", "Inner layers and consumers never import adapters.", "Reports render view models only."], "files": ["pyproject.toml", "tests/unit/ui/test_no_hex_literals.py"], "patterns": ["fitness-function", "ports-and-adapters"]},
+  "src_csv": {"title": "CSV source", "zone": "Source adapter", "responsibilities": ["Reads a CSV with configurable separator and decimal mark; accepts a UTF-8 BOM.", "Skips and counts malformed rows; hashes an id when absent."], "files": ["src/finanllm/adapters/sources/csv_source.py", "src/finanllm/adapters/sources/_mapping.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
+  "src_ofx": {"title": "OFX source", "zone": "Source adapter · extra ofx", "responsibilities": ["Reads one OFX file or every .ofx file in a folder."], "files": ["src/finanllm/adapters/sources/ofx_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
+  "src_dbx": {"title": "Databricks SQL source", "zone": "Source adapter · extra databricks", "responsibilities": ["Runs a configured query and maps rows to transactions in batches.", "Tested with a fake cursor; never against a real workspace in CI."], "files": ["src/finanllm/adapters/sources/databricks_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests", "test-double"]},
+  "src_mcp": {"title": "MCP client source", "zone": "Source adapter · extra mcp", "responsibilities": ["Calls a tool on another MCP server (stdio or streamable HTTP) and maps its JSON rows."], "files": ["src/finanllm/adapters/sources/mcp_source.py", "tests/fixtures/mcp_fixture_server.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
+  "src_stream": {"title": "Simulated stream / Kafka", "zone": "Stream adapter", "responsibilities": ["SimulatedStream emits seeded synthetic transactions at an interval.", "KafkaStream consumes JSON messages from a topic (extra kafka); malformed messages are skipped."], "files": ["src/finanllm/adapters/sources/simulated_stream.py", "src/finanllm/adapters/sources/kafka_stream.py"], "patterns": ["strategy", "contract-tests"]},
+  "src_push": {"title": "HTTP push", "zone": "Delivery as a source", "responsibilities": ["POST /transactions accepts up to 1000 items per call and feeds ingestion.", "Idempotent: ids already stored are dropped."], "files": ["src/finanllm/api/app.py", "src/finanllm/api/schemas.py"], "patterns": ["anti-corruption-mapping"]},
+  "ingestion": {"title": "IngestionService", "zone": "Service", "responsibilities": ["Drops ids already stored and in-batch duplicates before classification (ruling R5).", "Classifies only uncategorized transactions, then stores them.", "Streams flush in batches; an error in a batch is not retried (ruling R6)."], "files": ["src/finanllm/services/ingestion.py"], "patterns": ["ports-and-adapters"]},
+  "classification": {"title": "ClassificationService", "zone": "Service", "responsibilities": ["Normalizes descriptions for cache keys and dedupe.", "Cache lookup, then batched model calls (20), validation and one retry.", "Falls back to Não categorizado with the failure reason."], "files": ["src/finanllm/services/classification.py"], "patterns": ["cache-aside", "retry-fallback", "strategy"]},
+  "redaction": {"title": "redact()", "zone": "Service · security control S1", "responsibilities": ["Masks CNPJ, CPF, e-mail, card, phone and runs of 6+ digits before any model call.", "Keeps dates and times; best effort, not anonymization."], "files": ["src/finanllm/services/redaction.py", "tests/unit/services/test_redaction.py"], "patterns": ["retry-fallback"]},
+  "llm": {"title": "LLMClient providers", "zone": "Adapter", "responsibilities": ["OllamaLLM: local model, JSON-schema format, temperature 0.", "AnthropicLLM: opt-in remote, output_config JSON schema.", "FakeLLM: deterministic keyword rules for demos and tests."], "files": ["src/finanllm/adapters/llm/ollama.py", "src/finanllm/adapters/llm/anthropic.py", "src/finanllm/adapters/llm/fake.py", "src/finanllm/adapters/llm/_prompt.py"], "patterns": ["strategy", "test-double", "anti-corruption-mapping"]},
+  "repository": {"title": "InMemoryRepository", "zone": "Adapter", "responsibilities": ["Thread-safe storage behind the TransactionRepository port.", "contains, add_many, all, query, clear."], "files": ["src/finanllm/adapters/repository/memory.py", "src/finanllm/ports/repository.py"], "patterns": ["repository"]},
+  "insights": {"title": "InsightsService", "zone": "Service", "responsibilities": ["One call returns an InsightsView: summary, categories, trend, top lists, month delta and filter options."], "files": ["src/finanllm/services/insights.py"], "patterns": ["ports-and-adapters"]},
+  "presenters": {"title": "Presenters", "zone": "Policies", "responsibilities": ["Turn an InsightsView into KPI tiles, series charts, bar lists, tables and the report model.", "Colors as role names; numbers formatted by policy."], "files": ["src/finanllm/presentation/presenters.py", "src/finanllm/presentation/viewmodels.py"], "patterns": ["presenter", "design-tokens"]},
+  "renderers": {"title": "Renderers", "zone": "Front end", "responsibilities": ["Dash widgets and the PDF report draw the same view models with a theme."], "files": ["src/finanllm/ui/widgets", "src/finanllm/reports/pdf.py"], "patterns": ["presenter", "design-tokens", "registry"]},
+  "exposure": {"title": "API JSON and MCP tools", "zone": "Delivery", "responsibilities": ["Serialize InsightsView parts as JSON (float at the edge).", "MCP tools return capped rows with redacted descriptions."], "files": ["src/finanllm/api/app.py", "src/finanllm/mcp/server.py"], "patterns": ["anti-corruption-mapping"]},
+  "run_dashboard": {"title": "finanllm dashboard", "zone": "Process", "responsibilities": ["Serves Dash on 127.0.0.1:8050 by default.", "Refuses --debug on a non-loopback host; warns on 0.0.0.0."], "files": ["src/finanllm/cli.py", "src/finanllm/ui/app.py", "dashboard.toml"], "patterns": ["composition-root"]},
+  "run_api": {"title": "finanllm api", "zone": "Process", "responsibilities": ["Serves FastAPI with Uvicorn on 127.0.0.1:8000 by default.", "Prints whether an API key is set; serves /manual."], "files": ["src/finanllm/cli.py", "src/finanllm/api/app.py"], "patterns": ["composition-root"]},
+  "run_mcp": {"title": "finanllm mcp", "zone": "Process", "responsibilities": ["Serves the MCP tools over stdio for one local agent client."], "files": ["src/finanllm/cli.py", "src/finanllm/mcp/server.py"], "patterns": ["composition-root"]},
+  "run_batch": {"title": "Batch commands", "zone": "Process", "responsibilities": ["ingest, classify, eval, report and stream-demo run once and exit.", "eval writes Markdown reports; report writes the PDF."], "files": ["src/finanllm/cli.py", "src/finanllm/services/evaluation.py"], "patterns": ["composition-root", "factory"]},
+  "img_api": {"title": "Docker target api", "zone": "Image", "responsibilities": ["Extras api, pdf, ofx; non-root user; health check on /health.", "The wheel ships this manual as package data."], "files": ["Dockerfile"], "patterns": ["settings-object"]},
+  "img_dashboard": {"title": "Docker target dashboard", "zone": "Image", "responsibilities": ["Extras ui, pdf, ofx; non-root user; port 8050."], "files": ["Dockerfile", "dashboard.toml"], "patterns": ["settings-object"]},
+  "img_mcp": {"title": "Docker target mcp", "zone": "Image", "responsibilities": ["Extras mcp, ofx; stdio transport; run with docker run -i --rm."], "files": ["Dockerfile"], "patterns": ["settings-object"]},
+  "svc_api": {"title": "compose service api", "zone": "Compose", "responsibilities": ["Publishes 127.0.0.1:8000 only; forwards provider, model and API-key variables."], "files": ["docker-compose.yml"], "patterns": ["settings-object"]},
+  "svc_dashboard": {"title": "compose service dashboard", "zone": "Compose", "responsibilities": ["Publishes 127.0.0.1:8050 only; forwards provider and model variables."], "files": ["docker-compose.yml"], "patterns": ["settings-object"]},
+  "svc_ollama": {"title": "compose service ollama", "zone": "Compose · profile llm", "responsibilities": ["Local open-weight model server on the compose network; no published port.", "Models persist in the ollama-models volume."], "files": ["docker-compose.yml"], "patterns": ["strategy"]},
+  "local_ollama": {"title": "Ollama on the host", "zone": "Open-source model server", "responsibilities": ["Recommended real provider: descriptions never leave the machine.", "Default model llama3.1 at http://localhost:11434."], "files": ["src/finanllm/adapters/llm/ollama.py"], "patterns": ["strategy"]},
+  "claude": {"title": "Claude API", "zone": "Remote · opt-in", "responsibilities": ["Used only with FINANLLM_LLM_PROVIDER=anthropic and FINANLLM_ALLOW_REMOTE_LLM=true.", "Receives redacted descriptions only."], "files": ["src/finanllm/adapters/llm/anthropic.py", "src/finanllm/bootstrap.py"], "patterns": ["strategy", "factory"]},
+  "agent": {"title": "Agent client", "zone": "External", "responsibilities": ["Claude Desktop or Claude Code starts the MCP server as a subprocess (stdio).", "Sees amounts, dates, categories and redacted descriptions."], "files": ["src/finanllm/mcp/server.py"], "patterns": ["composition-root"]}
+}
+</script>
+
+<script type="application/json" id="recorded-health">
+{"method": "GET", "path": "/health", "request": null, "status": 200, "response": {"status": "ok", "transactions": 5000}}
+</script>
+<script type="application/json" id="recorded-summary">
+{"method": "GET", "path": "/summary", "request": null, "status": 200, "response": {"income": 9599474.13, "expenses": 16079825.22, "balance": -6480351.09, "savings_rate": -0.6750735511383684, "count": 5000}}
+</script>
+<script type="application/json" id="recorded-classify">
+{"method": "POST", "path": "/classify", "request": {"descriptions": ["Pix - Recebido - 02/08 23:06 86754897461584 EMPRESA", "Compra no Posto Shell - 14/05", "Uber *Trip - 03/06 22:41", "Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ"]}, "status": 200, "response": [{"category": "Receitas", "confidence": 0.9, "rationale": "keyword rule"}, {"category": "Combustível", "confidence": 0.9, "rationale": "keyword rule"}, {"category": "Transporte", "confidence": 0.9, "rationale": "keyword rule"}, {"category": "Não categorizado", "confidence": 0.0, "rationale": "no rule"}]}
+</script>
+<script type="application/json" id="recorded-redact">
+{"method": "POST", "path": "/redact", "request": {"text": "Pix enviado - CPF 123.456.789-09 - joao@email.com - (11) 98765-4321 - 12/04 03:01"}, "status": 200, "response": {"redacted": "Pix enviado - CPF [CPF] - [EMAIL] - [TELEFONE] - 12/04 03:01"}}
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous" referrerpolicy="no-referrer" onerror="window.__mermaidFailed = true"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var NODES = JSON.parse($("#arch-nodes").textContent);
+  var PATTERN_NAMES = {};
+  $$("tr.pattern-row").forEach(function (row) { PATTERN_NAMES[row.id.slice(8)] = row.dataset.name; });
+
+  // ------------------------------------------------------------------ theme
+  var THEME_KEY = "finanllm-manual-theme";
+  var toggle = $("#theme-toggle");
+  function currentTheme() { return document.documentElement.getAttribute("data-theme"); }
+  function syncToggle() {
+    var dark = currentTheme() === "dark";
+    toggle.setAttribute("aria-pressed", String(dark));
+    $(".label", toggle).textContent = dark ? "Light theme" : "Dark theme";
+  }
+  toggle.addEventListener("click", function () {
+    var next = currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    syncToggle();
+    renderDiagrams();
+  });
+  syncToggle();
+  $("#print-btn").addEventListener("click", function () { window.print(); });
+
+  // ------------------------------------------------------------------ side panel
+  var panel = $("#panel");
+  var lastTrigger = null;
+  function li(text) { var el = document.createElement("li"); el.textContent = text; return el; }
+  function fill(list, items) { list.replaceChildren.apply(list, items); }
+  function openPanel(key, trigger) {
+    var node = NODES[key];
+    if (!node) { return; }
+    $("#panel-title").textContent = node.title;
+    $("#panel-zone").textContent = node.zone;
+    fill($("#panel-resp"), node.responsibilities.map(li));
+    fill($("#panel-files"), node.files.map(li));
+    fill($("#panel-patterns"), node.patterns.map(function (slug) {
+      var item = document.createElement("li");
+      var a = document.createElement("a");
+      a.href = "#pattern-" + slug;
+      a.textContent = PATTERN_NAMES[slug] || slug;
+      a.addEventListener("click", function () { flashRow("pattern-" + slug); });
+      item.appendChild(a);
+      return item;
+    }));
+    $$("[data-node]").forEach(function (el) {
+      var on = el.dataset.node === key;
+      if (el.classList.contains("node-chip")) { el.setAttribute("aria-expanded", String(on)); }
+      else { el.classList.toggle("selected", on); }
+    });
+    panel.classList.add("open");
+    panel.setAttribute("aria-hidden", "false");
+    lastTrigger = trigger || null;
+    $("#panel-close").focus({ preventScroll: true });
+    var url = new URL(window.location.href);
+    url.searchParams.set("node", key);
+    history.replaceState(null, "", url);
+  }
+  function closePanel() {
+    panel.classList.remove("open");
+    panel.setAttribute("aria-hidden", "true");
+    $$("[data-node]").forEach(function (el) { el.classList.remove("selected"); if (el.classList.contains("node-chip")) { el.setAttribute("aria-expanded", "false"); } });
+    var url = new URL(window.location.href);
+    url.searchParams.delete("node");
+    history.replaceState(null, "", url);
+    if (lastTrigger && lastTrigger.focus) { lastTrigger.focus({ preventScroll: true }); }
+  }
+  $("#panel-close").addEventListener("click", closePanel);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && panel.classList.contains("open")) { closePanel(); } });
+  $$(".node-chip").forEach(function (chip) {
+    chip.setAttribute("aria-expanded", "false");
+    chip.addEventListener("click", function () { openPanel(chip.dataset.node, chip); });
+  });
+  function flashRow(id) {
+    var row = document.getElementById(id);
+    if (!row) { return; }
+    $("#pattern-filter").value = "";
+    filterPatterns();
+    row.classList.add("flash");
+    setTimeout(function () { row.classList.remove("flash"); }, 2400);
+  }
+
+  // ------------------------------------------------------------------ diagram tabs
+  $$('.tabs [role="tab"]').forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      $$('.tabs [role="tab"]').forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+      });
+    });
+  });
+
+  // ------------------------------------------------------------------ Mermaid
+  var renderRound = 0;
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim(); }
+  function bindNodes(root) {
+    $$("g.node", root).forEach(function (g) {
+      var key = g.getAttribute("data-id");
+      if (!key || !NODES[key]) {
+        var m = /flowchart-(.+)-\d+$/.exec(g.id || "");
+        key = m ? m[1] : null;
+      }
+      if (!key || !NODES[key]) { return; }
+      g.setAttribute("data-node", key);
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", NODES[key].title + ": open details");
+      g.addEventListener("click", function () { openPanel(key, g); });
+      g.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPanel(key, g); }
+      });
+    });
+  }
+  async function renderDiagrams() {
+    if (window.__mermaidFailed || typeof window.mermaid === "undefined") {
+      document.body.classList.add("no-mermaid");
+      return;
+    }
+    var round = ++renderRound;
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: "base",
+      fontFamily: cssVar("font-family"),
+      themeVariables: {
+        background: cssVar("surface"),
+        primaryColor: cssVar("surface"),
+        primaryTextColor: cssVar("ink-primary"),
+        primaryBorderColor: cssVar("axis"),
+        secondaryColor: cssVar("page"),
+        tertiaryColor: cssVar("page"),
+        lineColor: cssVar("ink-secondary"),
+        textColor: cssVar("ink-primary"),
+        clusterBkg: cssVar("page"),
+        clusterBorder: cssVar("axis"),
+        edgeLabelBackground: cssVar("surface"),
+        fontSize: "14px"
+      },
+      flowchart: { curve: "basis", padding: 10, nodeSpacing: 36, rankSpacing: 46 }
+    });
+    var figures = $$("figure.diagram");
+    for (var i = 0; i < figures.length; i++) {
+      var fig = figures[i];
+      var source = $(".mermaid-src", fig).textContent.replace(/\{\{([\w-]+)\}\}/g, function (_, name) { return cssVar(name); });
+      var canvas = $(".diagram-canvas", fig);
+      try {
+        var out = await window.mermaid.render("mmd-" + fig.id + "-" + round, source);
+        if (round !== renderRound) { return; }
+        canvas.innerHTML = out.svg;
+        canvas.removeAttribute("aria-hidden");
+        bindNodes(canvas);
+      } catch (err) {
+        console.error("Mermaid render failed for " + fig.id, err);
+        fig.classList.add("render-failed");
+        $(".diagram-offline", fig).style.display = "block";
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ patterns filter
+  var filterInput = $("#pattern-filter");
+  function filterPatterns() {
+    var q = filterInput.value.trim().toLowerCase();
+    var rows = $$("tr.pattern-row");
+    var shown = 0;
+    rows.forEach(function (row) {
+      var hit = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
+      row.hidden = !hit;
+      if (hit) { shown++; }
+    });
+    $("#pattern-count").textContent = shown + " of " + rows.length + " patterns";
+  }
+  filterInput.addEventListener("input", filterPatterns);
+  filterPatterns();
+
+  // ------------------------------------------------------------------ checklists
+  var CHECK_KEY = "finanllm-manual-checklists";
+  function loadChecks() { try { return JSON.parse(localStorage.getItem(CHECK_KEY) || "{}"); } catch (e) { return {}; } }
+  function saveChecks(state) { try { localStorage.setItem(CHECK_KEY, JSON.stringify(state)); } catch (e) {} }
+  function updateProgress() {
+    $$("ul.checklist").forEach(function (list) {
+      var boxes = $$('input[type="checkbox"]', list);
+      var done = boxes.filter(function (b) { return b.checked; }).length;
+      var label = $('[data-progress="' + list.dataset.checklist + '"]');
+      label.textContent = done + " / " + boxes.length + (done === boxes.length ? " COMPLETE" : "");
+    });
+  }
+  var checks = loadChecks();
+  $$('ul.checklist input[type="checkbox"]').forEach(function (box) {
+    box.checked = !!checks[box.dataset.item];
+    box.addEventListener("change", function () {
+      checks[box.dataset.item] = box.checked;
+      if (!box.checked) { delete checks[box.dataset.item]; }
+      saveChecks(checks);
+      updateProgress();
+    });
+  });
+  function resetList(name) {
+    $$('ul.checklist[data-checklist="' + name + '"] input[type="checkbox"]').forEach(function (box) {
+      box.checked = false;
+      delete checks[box.dataset.item];
+    });
+    saveChecks(checks);
+    updateProgress();
+  }
+  $$("[data-reset]").forEach(function (btn) { btn.addEventListener("click", function () { resetList(btn.dataset.reset); }); });
+  $("#reset-all-checklists").addEventListener("click", function () {
+    $$("ul.checklist").forEach(function (list) { resetList(list.dataset.checklist); });
+  });
+  updateProgress();
+
+  // ------------------------------------------------------------------ demos
+  function pretty(value) { return JSON.stringify(value, null, 2); }
+  function render(card, kind, status, payload, reason, request) {
+    var out = $(".demo-out", card);
+    out.replaceChildren();
+    var badge = document.createElement("span");
+    badge.className = "badge " + kind;
+    badge.textContent = (kind === "live" ? "LIVE RESPONSE" : "RECORDED RESPONSE") + " · HTTP " + status;
+    out.appendChild(badge);
+    if (reason) {
+      var why = document.createElement("p");
+      why.className = "demo-why";
+      why.textContent = reason;
+      out.appendChild(why);
+    }
+    if (request) {
+      var reqLabel = document.createElement("p");
+      reqLabel.className = "demo-why";
+      reqLabel.textContent = "Recorded request:";
+      var reqPre = document.createElement("pre");
+      reqPre.textContent = pretty(request);
+      out.appendChild(reqLabel);
+      out.appendChild(reqPre);
+    }
+    var pre = document.createElement("pre");
+    pre.textContent = pretty(payload);
+    out.appendChild(pre);
+    return out;
+  }
+  function authNote(out) {
+    var note = document.createElement("aside");
+    note.className = "adv note";
+    note.setAttribute("role", "note");
+    var label = document.createElement("p");
+    label.className = "adv-label";
+    label.textContent = "NOTE";
+    var text = document.createElement("p");
+    text.textContent = "The server sets FINANLLM_API_KEY, so this POST route needs the X-API-Key header. Type the key in the field above and run again.";
+    note.appendChild(label);
+    note.appendChild(text);
+    out.insertBefore(note, out.firstChild);
+  }
+  function recorded(card, rec, reason, unauthorized) {
+    var out = render(card, "recorded", rec.status, rec.response, reason, rec.request);
+    if (unauthorized) { authNote(out); }
+  }
+  function requestBody(card, rec) {
+    var input = $("[data-input]", card);
+    if (!input) { return rec.request; }
+    if (card.dataset.demo === "classify") {
+      var lines = input.value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 100);
+      return { descriptions: lines };
+    }
+    return { text: input.value };
+  }
+  async function runDemo(card) {
+    var rec = JSON.parse(document.getElementById("recorded-" + card.dataset.demo).textContent);
+    var body = requestBody(card, rec);
+    var button = $("[data-run]", card);
+    if (window.location.protocol === "file:") {
+      recorded(card, rec, "This page was opened from a file, so there is no API to call.");
+      return;
+    }
+    button.disabled = true;
+    try {
+      var headers = { "Accept": "application/json" };
+      if (body) { headers["Content-Type"] = "application/json"; }
+      var key = $("#api-key").value;
+      if (key && rec.method === "POST") { headers["X-API-Key"] = key; }
+      var ctl = new AbortController();
+      var timer = setTimeout(function () { ctl.abort(); }, 8000);
+      var res = await fetch(rec.path, { method: rec.method, headers: headers, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
+      clearTimeout(timer);
+      var type = res.headers.get("content-type") || "";
+      if (type.indexOf("application/json") === -1) {
+        recorded(card, rec, "No FinanLLM API answered at this address (HTTP " + res.status + ", not JSON).");
+        return;
+      }
+      var data = await res.json();
+      if (res.status === 401) {
+        recorded(card, rec, "The live API refused the request (HTTP 401).", true);
+        return;
+      }
+      render(card, "live", res.status, data, res.ok ? "" : "The live API rejected the input.");
+    } catch (err) {
+      recorded(card, rec, "The API did not answer (" + (err && err.name === "AbortError" ? "timeout" : "network error") + ").");
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $$(".demo").forEach(function (card) {
+    $("[data-run]", card).addEventListener("click", function () { runDemo(card); });
+  });
+  $("#api-key-form").addEventListener("submit", function (e) { e.preventDefault(); });
+
+  // ------------------------------------------------------------------ decisions
+  $("#adr-expand").addEventListener("click", function () { $$("details.adr").forEach(function (d) { d.open = true; }); });
+  $("#adr-collapse").addEventListener("click", function () { $$("details.adr").forEach(function (d) { d.open = false; }); });
+  function openTargetAdr() {
+    var target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    if (target && target.tagName === "DETAILS") { target.open = true; }
+  }
+  window.addEventListener("hashchange", openTargetAdr);
+  openTargetAdr();
+
+  // ------------------------------------------------------------------ print
+  var openedForPrint = [];
+  window.addEventListener("beforeprint", function () {
+    openedForPrint = $$("details.adr").filter(function (d) { return !d.open; });
+    openedForPrint.forEach(function (d) { d.open = true; });
+  });
+  window.addEventListener("afterprint", function () { openedForPrint.forEach(function (d) { d.open = false; }); });
+
+  // ------------------------------------------------------------------ table of contents
+  var tocLinks = $$(".toc a");
+  if ("IntersectionObserver" in window) {
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) { return; }
+        tocLinks.forEach(function (a) { a.classList.toggle("active", a.getAttribute("href") === "#" + entry.target.id); });
+      });
+    }, { rootMargin: "-20% 0px -70% 0px" });
+    $$("main > section").forEach(function (s) { observer.observe(s); });
+  }
+
+  // ------------------------------------------------------------------ start
+  renderDiagrams().then(function () {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get("run") === "demos") { $$(".demo").forEach(function (card) { runDemo(card); }); }
+    var diagram = params.get("diagram");
+    var diagramTab = diagram && document.getElementById("tab-" + diagram);
+    if (diagramTab) { diagramTab.click(); }
+    var key = params.get("node");
+    if (key && NODES[key]) {
+      var chip = document.querySelector('.node-chip[data-node="' + key + '"]');
+      var fig = chip && chip.closest("figure.diagram");
+      var tab = fig && document.querySelector('[aria-controls="' + fig.id + '"]');
+      if (tab) { tab.click(); }
+      if (fig) { window.scrollTo({ top: fig.getBoundingClientRect().top + window.scrollY - 70, behavior: "instant" }); }
+      openPanel(key, null);
+    }
+  });
+})();
+</script>
+</body>
+</html>

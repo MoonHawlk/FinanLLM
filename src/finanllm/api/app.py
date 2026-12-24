@@ -1,8 +1,11 @@
 """FastAPI application factory. Routes call services through AppContext only."""
 
+from importlib.resources import files
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import HTMLResponse
 
 import finanllm
 from finanllm.api.deps import filter_from_query, get_ctx, require_api_key
@@ -13,6 +16,8 @@ from finanllm.api.schemas import (
     IngestReportOut,
     MonthPointOut,
     PredictionOut,
+    RedactIn,
+    RedactOut,
     SummaryOut,
     TransactionIn,
     TransactionOut,
@@ -33,11 +38,37 @@ transactions = APIRouter(tags=["transactions"])
 insights = APIRouter(tags=["insights"])
 classification = APIRouter(tags=["classification"])
 
+# Installed wheels carry the manual as package data (hatch force-include); a source checkout
+# (editable install, tests) serves it from the repository's docs/ folder.
+_PACKAGED_MANUAL = ("_manual", "index.html")
+_REPO_MANUAL = Path(__file__).resolve().parents[3] / "docs" / "manual" / "index.html"
+
+
+def manual_file() -> Path | None:
+    """The interactive manual's HTML file, or None when neither location has it."""
+    packaged = Path(str(files("finanllm").joinpath(*_PACKAGED_MANUAL)))
+    for candidate in (packaged, _REPO_MANUAL):
+        if candidate.is_file():
+            return candidate
+    return None
+
 
 @system.get("/health")
 def health(ctx: Ctx) -> HealthOut:
     """Liveness check with the number of loaded transactions."""
     return HealthOut(status="ok", transactions=len(ctx.repository.all()))
+
+
+@system.get("/manual", response_class=HTMLResponse, include_in_schema=False)
+def manual() -> HTMLResponse:
+    """The interactive operations manual (single HTML page; its demos call this API)."""
+    path = manual_file()
+    if path is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Manual not found: docs/manual/index.html is missing from this installation",
+        )
+    return HTMLResponse(path.read_text(encoding="utf-8"))
 
 
 @insights.get("/summary")
@@ -101,6 +132,15 @@ def classify(ctx: Ctx, body: ClassifyIn) -> list[PredictionOut]:
     """Classify free-text descriptions with the configured LLM provider."""
     predictions = ctx.classification.classify_descriptions(body.descriptions)
     return [PredictionOut.from_domain(p) for p in predictions]
+
+
+@classification.post("/redact")
+def redact(ctx: Ctx, body: RedactIn) -> RedactOut:
+    """The exact text the classifier would send to a model (PII redacted unless disabled).
+
+    Open on purpose: it reads and stores no data, so it needs no API key.
+    """
+    return RedactOut(redacted=ctx.classification.prepare_for_llm(body.text))
 
 
 def create_api(ctx: AppContext) -> FastAPI:
