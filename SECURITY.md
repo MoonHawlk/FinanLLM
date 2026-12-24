@@ -26,7 +26,9 @@ preferred real provider.
   an LLM, after PII redaction (CNPJ, CPF, e-mail, card, phone, runs of 6+ digits); amounts, dates
   and ids stay in the process. The MCP server is a separate path: its tools return data to the
   connected agent, whose model may be remote (`list_transactions`: id, date, amount, redacted
-  description, category, source; the other tools: summaries and aggregates). On by default; `FINANLLM_REDACT_PII=false` disables it. The same redaction applies
+  description, category, source; `classify_transaction`: category, confidence and rationale; `ingest_csv` (opt-in): counts;
+  the other tools: summaries and aggregates). PII redaction is on by default;
+  `FINANLLM_REDACT_PII=false` disables it. The same redaction applies
   to descriptions returned by MCP tools (`FINANLLM_MCP_REDACT_OUTPUT=true` by default).
 - **S2 Remote LLMs are opt-in.** The `anthropic` provider is refused with a `ConfigError` unless
   `FINANLLM_ALLOW_REMOTE_LLM=true`. `ollama` (local, open-weight models) needs no opt-in.
@@ -43,7 +45,7 @@ preferred real provider.
   `POST /redact` is open on purpose: it is pure (returns the text a model would receive) and
   touches no stored data.
 - **S5 Prompt-injection containment.** Descriptions are wrapped in a `<transactions>` block (each
-  collapsed to one line with `<`/`>` escaped, so the delimiter cannot be forged) and the system
+  collapsed to one line with `<`/`>` replaced, so the delimiter cannot be forged) and the system
   prompt states they are untrusted data. Output is schema-constrained and validated
   (allowed categories only), so an injected instruction can at most produce a wrong category.
 - **S6 Secrets.** Read only from the environment or `.env` as `SecretStr`; never logged or

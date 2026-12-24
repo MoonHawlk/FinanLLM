@@ -231,9 +231,9 @@ body.no-mermaid .diagram-canvas { display: none; }
 #panel {
   position: fixed; top: 53px; right: 0; bottom: 0; width: min(var(--panel-width), 100vw); z-index: 40;
   background: var(--surface); border-left: 1px solid var(--axis); box-shadow: -8px 0 24px rgba(0,0,0,0.18);
-  padding: 18px 22px 30px; overflow-y: auto; transform: translateX(105%); transition: transform 0.18s ease, visibility 0.18s; visibility: hidden;
+  padding: 18px 22px 30px; overflow-y: auto; transform: translateX(105%); transition: transform 0.18s ease, visibility 0s linear 0.18s; visibility: hidden;
 }
-#panel.open { transform: none; visibility: visible; }
+#panel.open { transform: none; visibility: visible; transition: transform 0.18s ease, visibility 0s; }
 #panel header { display: flex; align-items: start; gap: 10px; }
 #panel header > div { flex: 1; min-width: 0; }
 #panel h3 { margin: 4px 0; flex: 1; }
@@ -605,7 +605,7 @@ flowchart LR
   img_api --> svc_api
   img_dashboard --> svc_dashboard
   svc_api & svc_dashboard -.->|"provider ollama"| svc_ollama
-  run_dashboard & run_api & run_batch -.->|"provider ollama"| local_ollama
+  run_dashboard & run_api & run_mcp & run_batch -.->|"provider ollama"| local_ollama
   run_dashboard & run_api & run_mcp & run_batch -.->|"only with ALLOW_REMOTE_LLM"| claude
   agent -->|stdio| run_mcp
   agent -->|"docker run -i"| img_mcp
@@ -732,7 +732,7 @@ flowchart LR
       <tr class="pattern-row" id="pattern-contract-tests" data-name="Contract tests">
         <td>Contract tests</td>
         <td data-col="where"><code>tests/contract/test_source_contract.py</code></td>
-        <td data-col="problem">Five batch source adapters must behave the same for the services.</td>
+        <td data-col="problem">Five batch sources (four I/O adapters and the simulated stream) must behave the same for the services.</td>
         <td data-col="why">One parametrized suite runs against CSV (twice: the sample and a Brazilian export), OFX, Databricks, the simulated stream and the MCP client, and asserts valid <code>Transaction</code> objects. A new adapter joins the list and inherits the checks.</td>
         <td data-col="tradeoff">External systems are replaced by fakes (cursor, fixture MCP server); Kafka is covered by unit tests with a fake consumer, not by the contract suite. Real-system behaviour is not covered.</td>
       </tr>
@@ -914,6 +914,7 @@ flowchart LR
 
   <div class="procedure" id="proc-mcp-code">
     <h3><span class="proc-id">IP-5</span>MCP server in Claude Code</h3>
+    <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Tool results leave your machine to the agent's model provider. <code>list_transactions</code> returns id, date, amount, category, source and the description (redacted by default, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code>). Keep <code>ingest_csv</code> disabled unless you need it.</p></aside>
     <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p><code>list_transactions</code> returns at most <code>FINANLLM_MCP_MAX_ROWS</code> rows (default 500). Tool errors come back as MCP tool errors with a message, never as a stack trace.</p></aside>
     <ol>
       <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
@@ -995,11 +996,11 @@ flowchart LR
     <ol>
       <li>Start Docker Desktop.</li>
       <li>Wait until the engine runs.</li>
-      <li>Set these values in the <code>.env</code> next to <code>docker-compose.yml</code> to use a local model:<ul class="values"><li><code>FINANLLM_LLM_PROVIDER=ollama</code></li><li><code>FINANLLM_LLM_MODEL=llama3.1</code></li><li><code>FINANLLM_OLLAMA_HOST=http://ollama:11434</code></li></ul></li>
-      <li>Run <code>docker compose up -d --build</code> for the offline fake provider (skip step 3).<span class="result">Result: services api and dashboard run.</span></li>
+      <li>Set these values in the <code>.env</code> next to <code>docker-compose.yml</code> (Ollama only; skip for the fake provider):<ul class="values"><li><code>FINANLLM_LLM_PROVIDER=ollama</code></li><li><code>FINANLLM_LLM_MODEL=llama3.1</code></li></ul></li>
+      <li>Run <code>docker compose up -d --build</code> for the offline fake provider.<span class="result">Result: services api and dashboard run.</span></li>
       <li>Run <code>docker compose --profile llm up -d --build</code> to use the local Ollama service instead.</li>
-      <li>Run <code>docker compose --profile llm exec ollama ollama pull llama3.1</code> once.</li>
-      <li>Run <code>docker compose --profile llm restart api dashboard</code>.<span class="result">Result: classifications show model rationales, not "LLM call failed".</span></li>
+      <li>Run <code>docker compose --profile llm exec ollama ollama pull llama3.1</code> once (Ollama only).</li>
+      <li>Run <code>docker compose --profile llm restart api dashboard</code> (Ollama only).<span class="result">Result: classifications show model rationales, not "LLM call failed".</span></li>
       <li>Open <code>http://127.0.0.1:8050</code> for the dashboard.</li>
       <li>Open <code>http://127.0.0.1:8000/manual</code> for this manual.</li>
       <li>Run <code>docker build --target mcp -t finanllm-mcp .</code> for the MCP image.</li>
@@ -1142,7 +1143,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
       <div class="demo-out" aria-live="polite"></div>
     </div>
   </div>
-  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Dates and times (<code>12/04 03:01</code>) stay readable: the phone pattern needs at least 9 digits, the others 11 or more digits or a run of 6+ contiguous digits. An 8-digit number such as <code>1234-5678</code> is not masked. The classifier also needs the merchant words, so person names are not masked.</p></aside>
+  <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Dates and times (<code>12/04 03:01</code>) stay readable: the phone pattern needs at least 9 digits, the others 11 or more digits or a run of 6+ contiguous digits. A hyphenated or spaced 8-digit number such as <code>1234-5678</code> is not masked. The classifier also needs the merchant words, so person names are not masked.</p></aside>
 </section>
 
 <!-- ============================================================== 9 DECISIONS -->
@@ -1246,10 +1247,10 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <h4>Context</h4>
     <p>Bank descriptions can carry CPF, e-mails, phones and account numbers. The author asked that models see only what they need and that open-source models come first.</p>
     <h4>Decision</h4>
-    <p>On the classifier path, only the redacted description reaches a model; amounts, dates and ids stay in the process. MCP tools are a separate path: they return data to the connected agent, which may run on a remote model provider (<code>list_transactions</code>: id, date, amount, redacted description, category, source; the other tools: summaries and aggregates). Ollama (local, open weights) is the recommended provider and is listed first. Claude is supported but refused unless <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</p>
+    <p>On the classifier path, only the redacted description reaches a model; amounts, dates and ids stay in the process. MCP tools are a separate path: they return data to the connected agent, which may run on a remote model provider (<code>list_transactions</code>: id, date, amount, redacted description, category, source; <code>classify_transaction</code>: category, confidence and rationale; <code>ingest_csv</code> (opt-in): counts; the other tools: summaries and aggregates). Ollama (local, open weights) is the recommended provider and is listed first. Claude is supported but refused unless <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</p>
     <h4>Consequences</h4>
     <ul>
-      <li>Safe defaults: a fresh install cannot send data to a third party.</li>
+      <li>Safe defaults: the classifier sends nothing to a third party unless you opt in (<code>FINANLLM_ALLOW_REMOTE_LLM=true</code>). Connecting an MCP agent is a separate decision: the agent receives the tool results listed above, and its model provider may be remote.</li>
       <li>Redaction is best effort, not anonymization: person names stay.</li>
       <li>Claude's quality is available to operators who opt in deliberately.</li>
     </ul>
@@ -1289,7 +1290,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   <table>
     <thead><tr><th>Id</th><th>Control</th><th>Setting (secure default)</th><th>Code and evidence</th></tr></thead>
     <tbody>
-      <tr id="security-s1"><td><strong>S1</strong></td><td>Data minimization. Classifier path: only the description goes to a model, after redaction of CNPJ, CPF, e-mail, card, phone and runs of 6+ digits; amounts, dates and ids stay in the process. MCP path: tools return data to the connected agent, which may be a remote model; <code>list_transactions</code> returns id, date, amount, redacted description, category and source, the other tools return summaries and aggregates.</td><td><code>FINANLLM_REDACT_PII=true</code>, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code></td><td><code>src/finanllm/services/redaction.py</code>; <code>tests/unit/services/test_redaction.py</code></td></tr>
+      <tr id="security-s1"><td><strong>S1</strong></td><td>Data minimization. Classifier path: only the description goes to a model, after redaction of CNPJ, CPF, e-mail, card, phone and runs of 6+ digits; amounts, dates and ids stay in the process. MCP path: tools return data to the connected agent, which may be a remote model; <code>list_transactions</code> returns id, date, amount, redacted description, category and source, <code>classify_transaction</code> returns category, confidence and rationale, <code>ingest_csv</code> (opt-in) returns counts, the other tools return summaries and aggregates.</td><td><code>FINANLLM_REDACT_PII=true</code>, <code>FINANLLM_MCP_REDACT_OUTPUT=true</code></td><td><code>src/finanllm/services/redaction.py</code>; <code>tests/unit/services/test_redaction.py</code></td></tr>
       <tr id="security-s2"><td><strong>S2</strong></td><td>Remote LLMs are opt-in: the factory refuses <code>anthropic</code> with a <code>ConfigError</code>.</td><td><code>FINANLLM_ALLOW_REMOTE_LLM=false</code></td><td><code>build_llm</code> in <code>src/finanllm/bootstrap.py</code>; <code>tests/integration/test_bootstrap.py</code></td></tr>
       <tr id="security-s3"><td><strong>S3</strong></td><td>Least-privilege MCP: read-only tools; <code>ingest_csv</code> off; relative paths inside one directory; rows capped; description length capped at 500.</td><td><code>FINANLLM_MCP_ALLOW_INGEST=false</code>, <code>FINANLLM_INGEST_DIR=data</code>, <code>FINANLLM_MCP_MAX_ROWS=500</code></td><td><code>src/finanllm/mcp/server.py</code>; <code>tests/integration/test_mcp_server.py</code></td></tr>
       <tr id="security-s4"><td><strong>S4</strong></td><td>API: loopback bind; POST routes need <code>X-API-Key</code> when a key is set (constant-time compare, 401 otherwise). <code>POST /redact</code> stays open: it reads and stores no data.</td><td><code>FINANLLM_API_HOST=127.0.0.1</code>, <code>FINANLLM_API_KEY</code> (unset)</td><td><code>src/finanllm/api/deps.py</code>; <code>tests/integration/test_api.py</code>, <code>tests/integration/test_api_manual.py</code></td></tr>
@@ -1545,6 +1546,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     panel.removeAttribute("inert");
     panel.setAttribute("aria-hidden", "false");
     lastTrigger = trigger || null;
+    void panel.offsetWidth; // apply visibility before focus
     $("#panel-close").focus({ preventScroll: true });
     var url = new URL(window.location.href);
     url.searchParams.set("node", key);
