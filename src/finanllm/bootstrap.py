@@ -51,6 +51,17 @@ def build_llm(settings: Settings) -> LLMClient:
     return FakeLLM()
 
 
+def build_eval_service(settings: Settings, provider: str) -> ClassificationService:
+    """Classifier for evaluation: the given provider, memory-only cache (no cache hits).
+
+    Cached hits would distort the latency and token counts that `evaluate` reports.
+    """
+    effective = settings.model_copy(update={"llm_provider": provider})
+    return ClassificationService(
+        build_llm(effective), PredictionCache(None), redact_pii=effective.redact_pii
+    )
+
+
 def build_csv_source(settings: Settings, path: Path) -> TransactionSource:
     """CSV source for an arbitrary file, using the configured separator and decimal mark."""
     return CsvSource(path, sep=settings.csv_sep, decimal=settings.csv_decimal)

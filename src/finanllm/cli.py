@@ -12,15 +12,15 @@ import re
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import typer
 
 from finanllm.config import STREAM_SOURCES, Settings
 from finanllm.domain import Category, TransactionFilter, parse_category
 from finanllm.errors import FinanLLMError, MissingExtraError
+from finanllm.ports import TransactionStream
 from finanllm.services import IngestReport
-from finanllm.services.classification import ClassificationService, PredictionCache
 
 if TYPE_CHECKING:  # bootstrap pulls in every adapter; import it only when a command runs
     from finanllm.bootstrap import AppContext
@@ -74,12 +74,10 @@ def _settings(**overrides: Any) -> Settings:
     return Settings(**{k: v for k, v in overrides.items() if v is not None})
 
 
-def _warn_if_exposed(host: str) -> None:
+def _warn_if_exposed(host: str, advice: str) -> None:
     if host in _WILDCARD_HOSTS:
         typer.echo(
-            f"WARNING: binding to {host} exposes this server on the network; "
-            "set FINANLLM_API_KEY and prefer 127.0.0.1.",
-            err=True,
+            f"WARNING: binding to {host} exposes this server on the network; {advice}.", err=True
         )
 
 
@@ -113,6 +111,20 @@ def _category_option(values: list[str] | None) -> frozenset[Category] | None:
     return frozenset(parsed)
 
 
+def _fail(message: str, code: int = 1) -> typer.Exit:
+    typer.echo(f"Error: {message}", err=True)
+    return typer.Exit(code)
+
+
+def _write(target: Path, write: Callable[[Path], object]) -> None:
+    """Create the parent directory and write; an OS failure is one line, exit 1."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write(target)
+    except OSError as exc:
+        raise _fail(f"cannot write {target}: {exc.strerror or exc}") from exc
+
+
 def _echo_ingest(report: IngestReport) -> None:
     typer.echo(f"read={report.read} added={report.added} classified={report.classified}")
 
@@ -128,20 +140,29 @@ def ingest(
     ] = None,
 ) -> None:
     """Read a batch source, classify what is missing and report what was added."""
-    overrides: dict[str, Any] = {"source": source.value if source else None}
-    effective = _settings(**overrides)
+    chosen = source.value if source else None
+    effective = _settings(source=chosen)
+    path_overrides: dict[str, Any] = {}
     if path is not None:
-        field = "ofx_path" if effective.source == "ofx" else "csv_path"
-        effective = _settings(**overrides, **{field: path})
+        if effective.source == "ofx":
+            path_overrides["ofx_path"] = path
+        elif effective.source == "csv":
+            path_overrides["csv_path"] = path
+        else:
+            raise _fail(
+                f"--path only applies to the csv and ofx sources, not {effective.source}", 2
+            )
+    effective = _settings(source=chosen, **path_overrides)
     if effective.source in STREAM_SOURCES:
-        typer.echo("Error: stream sources are not batch-ingestible; use `stream-demo`.", err=True)
-        raise typer.Exit(1)
+        raise _fail("stream sources are not batch-ingestible; use `stream-demo`.")
     from finanllm.bootstrap import build_context, load_initial_data
 
     ctx = build_context(effective)
     report = load_initial_data(ctx)
-    if report is not None:
-        _echo_ingest(report)
+    if report is None or report.read == 0:
+        typer.echo("Nothing loaded: the source returned no transactions.")
+        return
+    _echo_ingest(report)
 
 
 @app.command()
@@ -175,28 +196,27 @@ def eval_(
         ),
     ] = [Provider.FAKE],  # noqa: B006 - typer copies defaults; never mutated
     golden: Annotated[
-        Path,
-        typer.Option(exists=True, dir_okay=False, help="Golden CSV (description,category)."),
-    ] = Path("data/sample/golden_labels.csv"),
+        Path | None,
+        typer.Option(help="Golden CSV (default: FINANLLM_GOLDEN_PATH)."),
+    ] = None,
     out: Annotated[Path, typer.Option(help="Directory for eval-<date>.md.")] = Path("reports"),
 ) -> None:
     """Score providers against the golden set and write a Markdown report."""
-    from finanllm.bootstrap import build_llm
+    from finanllm.bootstrap import build_eval_service
     from finanllm.services.evaluation import evaluate, load_golden, render_report
 
-    rows = load_golden(golden)
-    results = []
-    for name in dict.fromkeys(provider):  # de-duplicate, keep order
-        settings = _settings(llm_provider=name.value)
-        # Memory-only cache: cached hits would distort latency and token counts.
-        service = ClassificationService(
-            build_llm(settings), PredictionCache(None), redact_pii=settings.redact_pii
-        )
-        results.append(evaluate(service, rows, name.value, settings.llm_model))
+    settings = _settings()
+    golden_path = golden or settings.golden_path
+    if not golden_path.is_file():
+        raise typer.BadParameter(f"golden file not found: {golden_path}", param_hint="--golden")
+    rows = load_golden(golden_path)
+    results = [
+        evaluate(build_eval_service(settings, name.value), rows, name.value, settings.llm_model)
+        for name in dict.fromkeys(provider)  # de-duplicate, keep order
+    ]
     report = render_report(results)
-    out.mkdir(parents=True, exist_ok=True)
     target = out / f"eval-{datetime.date.today().isoformat()}.md"
-    target.write_text(report, encoding="utf-8")
+    _write(target, lambda t: t.write_text(report, encoding="utf-8"))
     typer.echo(report)
     typer.echo(f"Report written to {target}")
 
@@ -217,7 +237,14 @@ def dashboard(
 
     settings = _settings()
     bind = host or settings.api_host
-    _warn_if_exposed(bind)
+    if debug and bind in _WILDCARD_HOSTS:
+        typer.echo(
+            "Error: debug mode exposes the Werkzeug debugger; use --host 127.0.0.1", err=True
+        )
+        raise typer.Exit(2)
+    _warn_if_exposed(
+        bind, "the dashboard has no authentication; put it behind a reverse proxy with auth"
+    )
     ctx = _loaded_context(settings)
     start_stream(ctx)
     dash_app = create_dash_app(ctx, load_dashboard_config(settings.dashboard_config))
@@ -243,7 +270,7 @@ def api(
 
     settings = _settings()
     bind = host or settings.api_host
-    _warn_if_exposed(bind)
+    _warn_if_exposed(bind, "set FINANLLM_API_KEY to protect POST routes")
     typer.echo(f"API key: {'set' if settings.api_key else 'not set (endpoints are open)'}")
     ctx = _loaded_context(settings)
     start_stream(ctx)
@@ -272,10 +299,10 @@ def stream_demo(
     from finanllm.bootstrap import build_context, build_source
 
     ctx = build_context(_settings(source="simulated", stream_interval_s=interval))
-    stream = build_source(ctx.settings)
+    stream = cast(TransactionStream, build_source(ctx.settings))  # source is "simulated"
     shown = 0
     try:
-        for tx in stream.subscribe(ctx.stop_event):  # type: ignore[union-attr]
+        for tx in stream.subscribe(ctx.stop_event):
             (done,) = ctx.classification.classify_transactions([tx])
             category = (done.category or Category.UNCATEGORIZED).value
             typer.echo(f"{done.date}  {done.amount:>10}  {category:<30}  {done.description}")
@@ -307,12 +334,14 @@ def report(
     """Write the executive PDF report (requires the `pdf` extra)."""
     from finanllm.reports import build_report_pdf
 
+    if month_from and month_to and month_from > month_to:
+        raise typer.BadParameter("--month-from must not be after --month-to")
     categories = _category_option(category)
     ctx = _loaded_context(_settings())
     flt = TransactionFilter(start_month=month_from, end_month=month_to, categories=categories)
     content = build_report_pdf(ctx.insights.view(flt), flt)
     target = out or Path(f"finanllm-relatorio-{datetime.date.today().isoformat()}.pdf")
-    target.write_bytes(content)
+    _write(target, lambda t: t.write_bytes(content))
     typer.echo(str(target))
 
 

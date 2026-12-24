@@ -54,3 +54,4 @@ class Settings(BaseSettings):
     cache_path: Path = Path(".cache/predictions.json")
     classify_on_ingest: bool = True
     dashboard_config: Path = Path("dashboard.toml")
+    golden_path: Path = Path("data/sample/golden_labels.csv")

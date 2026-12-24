@@ -51,10 +51,48 @@ def test_eval_anthropic_requires_remote_opt_in(tmp_path: Path) -> None:
     assert not list(tmp_path.glob("*.md"))
 
 
-def test_ingest_prints_added_and_is_idempotent_in_one_run() -> None:
-    result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(SAMPLE_CSV)])
+FIXTURE_CSV = (
+    "index,ID,Data,Valor,Descrição,Categoria\n"
+    "0,1,2024-04-12,-10.00,Compra com Cartão - PADARIA,Alimentação\n"
+    "1,2,2024-04-13,-20.00,Compra com Cartão - MERCADO,Mercado\n"
+    "2,3,2024-04-14,100.00,Pix - Recebido - SALARIO,Receitas\n"
+)
+
+
+def test_ingest_reports_real_counts_for_a_fixture(tmp_path: Path) -> None:
+    csv_file = tmp_path / "tx.csv"
+    csv_file.write_text(FIXTURE_CSV, encoding="utf-8")
+    result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
     assert result.exit_code == 0, result.output
-    assert "added" in result.output
+    assert "read=3 added=3 classified=0" in result.output
+
+
+def test_ingest_twice_in_one_context_adds_nothing_new(tmp_path: Path) -> None:
+    from finanllm.bootstrap import build_context
+    from finanllm.config import Settings
+
+    csv_file = tmp_path / "tx.csv"
+    csv_file.write_text(FIXTURE_CSV, encoding="utf-8")
+    ctx = build_context(Settings(csv_path=csv_file))
+    from finanllm.bootstrap import build_csv_source
+
+    source = build_csv_source(ctx.settings, csv_file)
+    assert ctx.ingestion.ingest(source).added == 3
+    assert ctx.ingestion.ingest(source).added == 0
+
+
+def test_ingest_empty_source_prints_notice(tmp_path: Path) -> None:
+    csv_file = tmp_path / "empty.csv"
+    csv_file.write_text("index,ID,Data,Valor,Descrição,Categoria\n", encoding="utf-8")
+    result = runner.invoke(app, ["ingest", "--path", str(csv_file)])
+    assert result.exit_code == 0, result.output
+    assert "Nothing loaded" in result.output
+
+
+def test_ingest_path_with_non_file_source_exits_2(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["ingest", "--source", "mcp", "--path", str(tmp_path)])
+    assert result.exit_code == 2
+    assert "--path" in result.output
 
 
 def test_ingest_rejects_stream_source() -> None:
@@ -81,11 +119,56 @@ def test_report_writes_pdf_and_prints_path(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.skipif(not pdf_available(), reason="pdf extra not installed")
-def test_report_default_name_in_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_report_default_name_in_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import datetime
+
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
     result = runner.invoke(app, ["report"])
     assert result.exit_code == 0, result.output
-    assert len(list(Path.cwd().glob("finanllm-relatorio-*.pdf"))) == 1
+    expected = f"finanllm-relatorio-{datetime.date.today().isoformat()}.pdf"
+    assert [p.name for p in tmp_path.iterdir()] == [expected]
+
+
+def test_report_month_range_reversed_exits_2() -> None:
+    result = runner.invoke(app, ["report", "--month-from", "2024-05", "--month-to", "2024-01"])
+    assert result.exit_code == 2
+
+
+@pytest.mark.skipif(not pdf_available(), reason="pdf extra not installed")
+def test_report_creates_missing_parent_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    out = tmp_path / "a" / "b" / "r.pdf"
+    assert runner.invoke(app, ["report", "--out", str(out)]).exit_code == 0
+    assert out.is_file()
+
+
+@pytest.mark.skipif(not pdf_available(), reason="pdf extra not installed")
+def test_report_unwritable_target_is_one_line_exit_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    result = runner.invoke(app, ["report", "--out", str(blocker / "r.pdf")])
+    assert result.exit_code == 1
+    assert "cannot write" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_eval_golden_default_comes_from_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINANLLM_GOLDEN_PATH", str(GOLDEN))
+    result = runner.invoke(app, ["eval", "--out", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert len(list(tmp_path.glob("eval-*.md"))) == 1
+
+
+def test_eval_missing_golden_is_a_clear_usage_error(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["eval", "--golden", str(tmp_path / "nope.csv")])
+    assert result.exit_code == 2
+    assert "golden file not found" in result.output
 
 
 @pytest.mark.parametrize("flag", ["--month-from", "--month-to"])
@@ -152,3 +235,64 @@ def test_api_default_host_is_loopback_without_warning(monkeypatch: pytest.Monkey
     assert "WARNING" not in result.output
     assert "API key: not set" in result.output
     assert calls[0]["host"] == "127.0.0.1"
+
+
+def test_api_warning_names_post_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    result = runner.invoke(app, ["api", "--host", "0.0.0.0"])
+    assert "set FINANLLM_API_KEY to protect POST routes" in result.output
+
+
+def _patch_dash_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    from dash import Dash
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(Dash, "run", lambda self, **k: calls.append(k))
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    return calls
+
+
+def test_dashboard_passes_host_port_debug_and_defaults_to_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    assert runner.invoke(app, ["dashboard"]).exit_code == 0
+    assert runner.invoke(app, ["dashboard", "--port", "8123", "--debug"]).exit_code == 0
+    assert calls[0] == {"host": "127.0.0.1", "port": 8050, "debug": False}
+    assert calls[1] == {"host": "127.0.0.1", "port": 8123, "debug": True}
+
+
+def test_dashboard_wildcard_host_warns_about_missing_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", "0.0.0.0"])
+    assert result.exit_code == 0, result.output
+    assert "the dashboard has no authentication; put it behind a reverse proxy with auth" in (
+        result.output
+    )
+    assert calls[0]["host"] == "0.0.0.0"
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::"])
+def test_dashboard_debug_on_wildcard_host_is_refused(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", host, "--debug"])
+    assert result.exit_code == 2
+    assert "use --host 127.0.0.1" in result.output
+    assert calls == []
+
+
+def test_mcp_runs_stdio_with_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finanllm.config import Settings
+    from finanllm.mcp import server
+
+    seen: list[Settings] = []
+    monkeypatch.setattr(server, "run_stdio", seen.append)
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    assert runner.invoke(app, ["mcp"]).exit_code == 0
+    assert len(seen) == 1
+    assert seen[0].csv_path == SAMPLE_CSV

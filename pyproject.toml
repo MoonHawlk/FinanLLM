@@ -157,11 +157,8 @@ forbidden_modules = [
     "finanllm.mcp",
     "finanllm.cli",
 ]
-# build_report_pdf names the view and filter types in its signature (TYPE_CHECKING only);
-# these are the only edges the renderer may take into services/domain.
-ignored_imports = [
-    "finanllm.reports.pdf -> finanllm.services",
-    "finanllm.reports.pdf -> finanllm.domain",
-]
+# build_report_pdf names the view type in its signature; this is the only direct edge the
+# renderer may take into services (the import is not enforced as TYPE_CHECKING-only).
+ignored_imports = ["finanllm.reports.pdf -> finanllm.services"]
 # presentation (allowed) imports services itself; only direct imports from reports are banned.
 allow_indirect_imports = true
