@@ -37,6 +37,9 @@ from finanllm.presentation.viewmodels import (
 from finanllm.services import InsightsView
 
 _ZERO = Decimal(0)
+_CENT = Decimal("0.01")
+# The report (preview and PDF alike) lists at most this many expense categories.
+REPORT_TOP_CATEGORIES = 8
 REPORT_TITLE = "Relatório financeiro"
 REPORT_NOTE = (
     "Valores em reais (R$). As variações comparam o último mês do período com o mês anterior. "
@@ -65,12 +68,13 @@ def kpi_tiles(view: InsightsView) -> list[KpiTile]:
         return []
     d = view.month_delta
     balance_delta = income_delta = expenses_delta = None
-    if d and d.balance_diff is not None and d.balance_diff != 0:
+    # A delta is shown only when its displayed value is non-zero (no "+R$ 0,00", no "-0,0%").
+    if d and d.balance_diff is not None and d.balance_diff.quantize(_CENT) != 0:
         sign = "+" if d.balance_diff > 0 else ""
         balance_delta = _delta(f"{sign}{brl(d.balance_diff)}", d.balance_diff > 0, True)
-    if d and d.income_pct:
+    if d and d.income_pct and round(d.income_pct, 1) != 0:
         income_delta = _delta(pct(d.income_pct), d.income_pct > 0, True)
-    if d and d.expenses_pct:
+    if d and d.expenses_pct and round(d.expenses_pct, 1) != 0:
         expenses_delta = _delta(pct(d.expenses_pct), d.expenses_pct > 0, False)
     rate = s.savings_rate
     return [
@@ -233,7 +237,9 @@ def report_model(view: InsightsView, filters: TransactionFilter | None = None) -
         filters=_filter_lines(active),
         kpis=tuple(kpi_tiles(view)),
         monthly=monthly_chart(view),
-        top_categories=category_bars(view),
+        top_categories=BarList(
+            category_bars(view).bars[:REPORT_TOP_CATEGORIES], SINGLE_SERIES_ROLE
+        ),
         top_expenses=top_table(view, "expense"),
         note=REPORT_NOTE,
     )

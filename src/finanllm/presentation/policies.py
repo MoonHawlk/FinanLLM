@@ -8,7 +8,9 @@ Color policy — color follows the entity, never its rank:
     negative -> `critical`, zero -> `ink_primary`.
 
 Format policy — pt-BR: `R$ 1.234,56`, `+12,3%`, `05/03/2024`, month ticks `03/24`; a missing
-value is `MISSING` (an em dash), a constant so print renderers can substitute it.
+value is `MISSING` (an em dash), a constant so print renderers can substitute it. A value that
+rounds to zero shows as zero (never `-0,0%`), and a delta that rounds to zero is not shown.
+Exception: sortable DataTables show ISO `YYYY-MM-DD` dates so native sort is chronological.
 
 Accessibility policy — identity is never carried by color alone: deltas carry a sign and the
 renderer adds a direction glyph (`UP_GLYPH`/`DOWN_GLYPH`, kept out of view-model text);
@@ -17,6 +19,7 @@ charts carry legends or labels, money carries its sign, and every chart has a ta
 """
 
 import datetime
+import math
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from finanllm.domain import Category
@@ -62,18 +65,24 @@ def brl(value: Decimal | float) -> str:
     return f"-R$ {text}" if cents < 0 else f"R$ {text}"
 
 
+def _round_pct(value: float) -> float:
+    """One decimal, and a value that rounds to zero is plain zero (never `-0,0%`)."""
+    rounded = round(value, 1)
+    return 0.0 if rounded == 0 else rounded
+
+
 def pct(value: float | None) -> str:
-    """Signed percentage with one decimal and a comma; `None` -> an em dash."""
-    if value is None:
+    """Signed percentage with one decimal and a comma; `None` or non-finite -> an em dash."""
+    if value is None or not math.isfinite(value):
         return MISSING
-    return f"{value:+.1f}%".replace(".", ",")
+    return f"{_round_pct(value):+.1f}%".replace(".", ",")
 
 
 def pct_plain(value: float | None) -> str:
     """Unsigned-by-default percentage (`-` only when negative), one decimal and a comma."""
-    if value is None:
+    if value is None or not math.isfinite(value):
         return MISSING
-    return f"{value:.1f}%".replace(".", ",")
+    return f"{_round_pct(value):.1f}%".replace(".", ",")
 
 
 def fmt_date(value: datetime.date) -> str:

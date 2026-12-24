@@ -23,8 +23,10 @@ PAGE_TITLES: dict[str, str] = {
     "report": "Relatório",
 }
 
-# Theme names shown in the theme switch; themes without a label (e.g. print) are not offered.
+# Theme switch: every theme TOML is offered except `HIDDEN_THEMES`; labelled themes come first,
+# in this order, and any other theme is labelled with its capitalised file name.
 THEME_LABELS: dict[str, str] = {"light": "Claro", "dark": "Escuro"}
+HIDDEN_THEMES: frozenset[str] = frozenset({"print"})  # the PDF report theme
 THEME_SWITCH_LABEL = "Tema"
 NAV_LABEL = "Páginas"
 EXPORT_CSV_LABEL = "Exportar CSV"
@@ -42,6 +44,11 @@ CLASSIFIER_CONFIDENCE_LABEL = "Confiança"
 CLASSIFIER_CACHED_NOTE = "Resultado do cache — nada foi enviado ao modelo."
 CLASSIFIER_PRIVACY_NOTE = (
     "Dados pessoais (CPF, CNPJ, e-mail, cartão, telefone) são mascarados antes de qualquer envio."
+)
+# Shown instead of the masking promise when FINANLLM_REDACT_PII=false.
+CLASSIFIER_NO_REDACTION_NOTE = (
+    "Atenção: o mascaramento de dados pessoais está desligado (FINANLLM_REDACT_PII=false); "
+    "o texto é enviado como digitado."
 )
 
 REPORT_PERIOD_LABEL = "Período"

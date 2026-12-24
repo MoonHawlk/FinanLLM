@@ -7,6 +7,7 @@ import pytest
 from dash.development.base_component import Component
 
 from finanllm.domain import Category, Transaction, TransactionFilter
+from finanllm.presentation import copy
 from finanllm.presentation.copy import TITLES
 from finanllm.presentation.policies import amount_role
 from finanllm.presentation.tokens import COLOR_ROLES, Theme, load_theme
@@ -293,3 +294,28 @@ def test_figures_use_no_plotly_template(populated) -> None:  # type: ignore[no-u
 def test_widget_titles_come_from_presentation_copy() -> None:
     for w in get_widgets(available_widgets()):
         assert w.title == TITLES[w.id]
+
+
+def test_classifier_demo_promises_masking_by_default(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["classifier_demo"])
+    text = _text(w.render(populated, LIGHT))
+    assert copy.CLASSIFIER_PRIVACY_NOTE in text
+    assert copy.CLASSIFIER_NO_REDACTION_NOTE not in text
+
+
+def test_classifier_demo_warns_when_redaction_is_off(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["classifier_demo"])
+    w.bind(streaming=False, redact_pii=False)
+    text = _text(w.render(populated, LIGHT))
+    assert copy.CLASSIFIER_NO_REDACTION_NOTE in text
+    assert copy.CLASSIFIER_PRIVACY_NOTE not in text
+    w.bind(streaming=False, redact_pii=True)
+    assert copy.CLASSIFIER_PRIVACY_NOTE in _text(w.render(populated, LIGHT))
+
+
+def test_transactions_table_date_column_names_its_iso_format(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["transactions_table"])
+    table = w.render(populated, LIGHT)
+    names = {c["id"]: c["name"] for c in table.columns}
+    assert names["date"] == "Data (AAAA-MM-DD)"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", table.data[0]["date"])

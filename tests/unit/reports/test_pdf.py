@@ -201,3 +201,25 @@ def test_filter_line_overflow_ends_with_ellipsis() -> None:
     assert "palavra00" in text
     assert "palavra59" not in text
     assert "..." in text
+
+
+def test_cp1252_punctuation_is_transliterated_not_replaced() -> None:
+    assert sanitize("\u201ca\u201d \u2013 b\u2019s \u2026") == '"a" - b\'s ...'
+    assert sanitize("\u2018x\u2019 \u2014 10\u20ac \u2022 y\u00a0z") == "'x' - 10EUR - y z"
+
+
+def test_long_unbroken_token_is_split_to_the_content_width() -> None:
+    import fpdf
+
+    from finanllm.reports.pdf import CONTENT_W, FONT, _wrap
+
+    pdf = fpdf.FPDF(unit="mm", format="A4")
+    pdf.add_page()
+    pdf.set_font(FONT, "", 8)
+    lines = _wrap(pdf, "Filtros: " + "x" * 400, CONTENT_W, max_lines=2)
+    assert len(lines) == 2
+    assert all(pdf.get_string_width(line) <= CONTENT_W for line in lines)
+    assert lines[-1].endswith("...")
+    short = _wrap(pdf, "a" * 120, CONTENT_W, max_lines=5)
+    assert "".join(short) == "a" * 120
+    assert all(pdf.get_string_width(line) <= CONTENT_W for line in short)

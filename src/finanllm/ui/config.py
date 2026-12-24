@@ -9,6 +9,16 @@ from finanllm.presentation.copy import PAGE_TITLES
 from finanllm.ui.widgets import available_widgets
 from finanllm.ui.widgets.base import SPANS
 
+# Shortest stream refresh interval: anything faster only hammers the server.
+MIN_REFRESH_MS = 500
+
+
+def normalize_path(pathname: str | None) -> str:
+    """`None`/empty -> `/`; a trailing slash is ignored."""
+    if not pathname:
+        return "/"
+    return pathname.rstrip("/") or "/"
+
 
 @dataclass(frozen=True)
 class PageConfig:
@@ -57,7 +67,8 @@ class DashboardConfig:
 
 
 def validate_pages(pages: list[PageConfig]) -> None:
-    """Fail fast: at least one page, unique ids and paths, known widget ids."""
+    """Fail fast: at least one page, unique ids and paths, normalised paths (no trailing
+    slash), known widget ids, each at most once per page."""
     if not pages:
         raise ValueError("The dashboard needs at least one page")
     known = set(available_widgets())
@@ -69,6 +80,14 @@ def validate_pages(pages: list[PageConfig]) -> None:
     for page in pages:
         if not page.path.startswith("/"):
             raise ValueError(f"Page {page.id!r}: path {page.path!r} must start with '/'")
+        if normalize_path(page.path) != page.path:
+            raise ValueError(
+                f"Page {page.id!r}: path {page.path!r} must not end with a trailing slash; "
+                f"use {normalize_path(page.path)!r}"
+            )
+        twice = sorted({w for w in page.widgets if page.widgets.count(w) > 1})
+        if twice:
+            raise ValueError(f"Page {page.id!r}: widget id(s) {twice} listed twice")
         for widget_id, size in page.sizes.items():
             if widget_id not in page.widgets or size not in SPANS:
                 raise ValueError(
@@ -118,9 +137,12 @@ def load_dashboard_config(path: Path) -> DashboardConfig:
     defaults = DashboardConfig()
     pages = _pages_from(data)
     validate_pages(pages)
+    refresh_ms = int(data.get("refresh_ms", defaults.refresh_ms))
+    if refresh_ms < MIN_REFRESH_MS:
+        raise ValueError(f"refresh_ms must be at least {MIN_REFRESH_MS} (got {refresh_ms})")
     return DashboardConfig(
         title=str(data.get("title", defaults.title)),
         pages=pages,
-        refresh_ms=int(data.get("refresh_ms", defaults.refresh_ms)),
+        refresh_ms=refresh_ms,
         theme=str(data.get("theme", defaults.theme)),
     )

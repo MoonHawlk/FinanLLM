@@ -41,8 +41,10 @@ def _light_data() -> dict[str, object]:
     return theme.model_dump(exclude={"name"})
 
 
-def test_available_themes_lists_the_three_builtins() -> None:
-    assert available_themes() == ["dark", "light", "print"]
+def test_available_themes_include_the_three_builtins() -> None:
+    names = available_themes()
+    assert {"dark", "light", "print"} <= set(names)
+    assert names == sorted(names)
 
 
 @pytest.mark.parametrize("name", ["light", "dark", "print"])
@@ -188,13 +190,36 @@ def test_name_key_in_theme_data_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "value", ["red", "#fff", "#12345g", "#ffffff;} body {x", "rgb(1,2)", "url(x)", ""]
+    "value",
+    [
+        "red",
+        "#fff",
+        "#12345g",
+        "#ffffff;} body {x",
+        "rgb(1,2)",
+        "url(x)",
+        "",
+        "#ffffff\n",
+        "rgb(256,0,0)",
+        "rgb(999,0,0)",
+        "rgba(0,0,300,0.5)",
+        "rgba(0,0,0,1.5)",
+    ],
 )
 def test_color_values_must_be_hex6_or_rgb(value: str) -> None:
     data = _light_data()
     data["surface"] = value
     with pytest.raises(ValueError, match="surface"):
         parse_theme("bad", data)
+
+
+@pytest.mark.parametrize(
+    "value", ["#A1b2C3", "rgb(0,0,0)", "rgb( 255 , 249 , 100 )", "rgba(0,0,0,0.1)", "rgba(1,2,3,1)"]
+)
+def test_bounded_color_values_are_accepted(value: str) -> None:
+    data = _light_data()
+    data["surface"] = value
+    assert parse_theme("ok", data).surface == value
 
 
 def test_series_values_are_validated_too() -> None:

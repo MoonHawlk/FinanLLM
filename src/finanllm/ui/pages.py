@@ -8,7 +8,7 @@ from dash import dcc, html
 from dash.development.base_component import Component
 
 from finanllm.presentation import copy
-from finanllm.ui.config import PageConfig
+from finanllm.ui.config import PageConfig, normalize_path
 from finanllm.ui.widgets import Widget, get_widgets
 from finanllm.ui.widgets.base import SPANS
 
@@ -24,22 +24,15 @@ class Page:
     sizes: dict[str, str]
 
 
-def build_pages(configs: Sequence[PageConfig], *, streaming: bool) -> list[Page]:
+def build_pages(configs: Sequence[PageConfig], *, streaming: bool, redact_pii: bool) -> list[Page]:
     """Resolve widget ids (unknown -> ValueError) and bind deployment facts to each widget."""
     pages = []
     for cfg in configs:
         widgets = get_widgets(cfg.widgets)
         for w in widgets:
-            w.bind(streaming=streaming)
+            w.bind(streaming=streaming, redact_pii=redact_pii)
         pages.append(Page(cfg.id, cfg.title, cfg.path, widgets, cfg.sizes))
     return pages
-
-
-def normalize_path(pathname: str | None) -> str:
-    """`None`/empty -> `/`; a trailing slash is ignored."""
-    if not pathname:
-        return "/"
-    return pathname.rstrip("/") or "/"
 
 
 def find_page(pages: Sequence[Page], pathname: str | None) -> Page | None:

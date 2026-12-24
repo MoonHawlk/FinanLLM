@@ -115,3 +115,16 @@ body {
 .report-amount { font-variant-numeric: tabular-nums; text-align: right; }
 .button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 900px) { .report-columns { grid-template-columns: 1fr; } }
+
+/* DataTable pager: its bundled stylesheet hard-codes light colors, so map it to theme roles
+   (the `.card-body` prefix outranks the bundled selectors). */
+.card-body .dash-table-container .previous-next-container .page-number { color: var(--ink-primary); }
+.card-body .dash-table-container .previous-next-container button,
+.card-body .dash-table-container .previous-next-container .page-number .current-page-container input.current-page,
+.card-body .dash-table-container .previous-next-container .page-number .current-page-container .current-page-shadow {
+  background: var(--surface); color: var(--ink-primary); border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border) !important; border-radius: 4px;
+}
+.card-body .dash-table-container .previous-next-container button:hover:enabled { color: var(--ink-primary); border-color: var(--axis); }
+.card-body .dash-table-container .previous-next-container button:disabled { color: var(--ink-secondary); opacity: 0.5; }
+.card-body .dash-table-container .previous-next-container input.current-page::placeholder { color: var(--ink-primary); }

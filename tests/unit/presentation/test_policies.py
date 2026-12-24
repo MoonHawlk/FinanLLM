@@ -18,6 +18,7 @@ from finanllm.presentation.policies import (
     fmt_date,
     fmt_month,
     pct,
+    pct_plain,
     series_role_for,
 )
 
@@ -93,3 +94,10 @@ def test_sign_roles_are_data_used_by_amount_role() -> None:
     assert SIGN_ROLES == {1: "good", -1: "critical", 0: "ink_primary"}
     for sign, role in SIGN_ROLES.items():
         assert amount_role(Decimal(sign * 7)) == role
+
+
+def test_pct_never_shows_negative_zero() -> None:
+    assert pct(-0.04) == "+0,0%"
+    assert pct(0.04) == "+0,0%"
+    assert pct_plain(-0.04) == "0,0%"
+    assert pct(-0.06) == "-0,1%"
