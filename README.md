@@ -144,7 +144,7 @@ Ollama and Claude have not been evaluated yet (no local model or API key was ava
 
 ## Tests
 
-`uv run pytest`: 793 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 808 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
