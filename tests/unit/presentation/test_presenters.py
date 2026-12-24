@@ -299,3 +299,36 @@ def test_titles_cover_every_dashboard_section() -> None:
         "transactions_table",
         "live_feed",
     }
+
+
+def test_kpi_delta_that_rounds_to_zero_is_omitted() -> None:
+    txs = [
+        _tx(1, "10000.00", "a", Category.RECEITAS, 2),
+        _tx(2, "-10000.00", "b", Category.MORADIA, 2),
+        _tx(1, "10004.00", "c", Category.RECEITAS),  # +0.04 %
+        _tx(2, "-9996.00", "d", Category.MORADIA),  # -0.04 %
+    ]
+    by_id = {t.id: t for t in p.kpi_tiles(_view(txs))}
+    assert by_id["income"].delta is None
+    assert by_id["expenses"].delta is None
+    assert by_id["balance"].delta is not None  # +R$ 8,00 is a real change
+
+
+def test_kpi_balance_delta_below_one_cent_is_omitted() -> None:
+    txs = [
+        _tx(1, "100.000", "a", Category.RECEITAS, 2),
+        _tx(1, "100.004", "c", Category.RECEITAS),
+    ]
+    by_id = {t.id: t for t in p.kpi_tiles(_view(txs))}
+    assert by_id["balance"].delta is None
+
+
+def test_report_caps_top_categories_for_every_renderer() -> None:
+    expense_cats = [c for c in Category if c is not Category.RECEITAS]
+    assert len(expense_cats) > p.REPORT_TOP_CATEGORIES
+    txs = [_tx(1, f"-{10 + i}", f"x{i}", c) for i, c in enumerate(expense_cats)]
+    report = p.report_model(_view(txs), TransactionFilter())
+    assert len(report.top_categories.bars) == p.REPORT_TOP_CATEGORIES == 8
+    assert report.top_categories.bars[0].value == max(
+        b.value for b in p.category_bars(_view(txs)).bars
+    )

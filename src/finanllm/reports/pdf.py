@@ -12,18 +12,16 @@ import importlib.util
 import math
 import re
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from finanllm.domain import TransactionFilter
 from finanllm.errors import MissingExtraError
 from finanllm.presentation import copy
 from finanllm.presentation.policies import MISSING, brl, fmt_date
 from finanllm.presentation.presenters import report_model
 from finanllm.presentation.tokens import Theme, load_theme
 from finanllm.presentation.viewmodels import BarList, KpiTile, ReportModel, SeriesChart, TableModel
-
-if TYPE_CHECKING:  # annotation only; the import-linter contract ignores type-checking imports
-    from finanllm.domain import TransactionFilter
-    from finanllm.services import InsightsView
+from finanllm.services import InsightsView
 
 REPORT_THEME = "print"
 TOP_EXPENSE_ROWS = 5
@@ -32,14 +30,30 @@ PAGE_W = 210.0
 MARGIN = 15.0
 CONTENT_W = PAGE_W - 2 * MARGIN
 FONT = "Helvetica"
-MAX_CATEGORIES = 8
 _ELLIPSIS = "..."
 _DIGITS = re.compile(r"\d+")
+# Common cp1252 punctuation (bank descriptions, copy) mapped to Latin-1 look-alikes.
+_PUNCT = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2026": "...",
+        "\u20ac": "EUR",
+        "\u2022": "-",
+        "\u00a0": " ",
+    }
+)
 
 
 def sanitize(text: str) -> str:
-    """Latin-1 safe text: the missing-value dash becomes '-', any other stray glyph '?'."""
-    return text.replace(MISSING, "-").encode("latin-1", errors="replace").decode("latin-1")
+    """Latin-1 safe text: dashes, quotes, ellipsis and the euro sign are transliterated (the
+    missing-value dash becomes '-'); any other stray glyph becomes '?'."""
+    text = text.replace(MISSING, "-").translate(_PUNCT)
+    return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
 def _rgb(theme: Theme, role: str) -> tuple[int, int, int]:
@@ -135,11 +149,26 @@ class _Canvas:
         self.pdf.polygon([(x, base), (x + size, base), (x + size / 2, tip)], style="F")
 
 
+def _split_word(pdf: Any, word: str, width: float) -> list[str]:
+    """Hard-split a word wider than `width` into chunks that fit (at least one char each)."""
+    chunks: list[str] = []
+    chunk = ""
+    for ch in word:
+        if chunk and pdf.get_string_width(chunk + ch) > width:
+            chunks.append(chunk)
+            chunk = ""
+        chunk += ch
+    chunks.append(chunk)
+    return chunks
+
+
 def _wrap(pdf: Any, text: str, width: float, max_lines: int) -> list[str]:
-    """Greedy word wrap at the current font; overflow past `max_lines` ends with "..."."""
+    """Greedy word wrap at the current font; a word wider than the line is hard-split, and
+    overflow past `max_lines` ends with "..."."""
     lines: list[str] = []
     current = ""
-    for word in sanitize(text).split():
+    words = [chunk for word in sanitize(text).split() for chunk in _split_word(pdf, word, width)]
+    for word in words:
         candidate = f"{current} {word}".strip()
         if current and pdf.get_string_width(candidate) > width:
             lines.append(current)
@@ -257,7 +286,7 @@ def _monthly_chart(c: _Canvas, chart: SeriesChart, y: float) -> float:
 
 def _category_bars(c: _Canvas, bars: BarList, y: float) -> float:
     y = _section(c, y, copy.REPORT_CATEGORIES_LABEL)
-    shown = bars.bars[:MAX_CATEGORIES]
+    shown = bars.bars  # already capped by the presenter (REPORT_TOP_CATEGORIES)
     label_w, value_w = 52.0, 30.0
     track = CONTENT_W - label_w - value_w
     top = max((b.value for b in shown), default=0)
@@ -330,6 +359,6 @@ def render_pdf(
     return bytes(pdf.output())
 
 
-def build_report_pdf(view: "InsightsView", filters: "TransactionFilter") -> bytes:
+def build_report_pdf(view: InsightsView, filters: TransactionFilter) -> bytes:
     """The one entry point for delivery layers: view + filter -> executive report PDF."""
     return render_pdf(report_model(view, filters), load_theme(REPORT_THEME))
