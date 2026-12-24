@@ -2,12 +2,14 @@
 
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+import finanllm
 from finanllm.bootstrap import AppContext, build_context, build_csv_source, load_initial_data
 from finanllm.config import Settings
 from finanllm.domain import Category, TransactionFilter, parse_category
@@ -19,6 +21,9 @@ __all__ = ["build_mcp_server", "run_stdio"]
 logger = logging.getLogger(__name__)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _MAX_DESCRIPTION = 500
+# Ids the package derives itself (a 16-hex hash, optionally with a short numeric suffix) carry
+# no free text; any other id came from a caller and may hold PII.
+_DERIVED_ID = re.compile(r"[0-9a-f]{16}(?:[^0-9A-Za-z]?\d{1,6})?")
 
 
 def _month(value: str | None, name: str) -> str | None:
@@ -45,20 +50,28 @@ def _filter(
     start_month: str | None, end_month: str | None, category: str | None = None
 ) -> TransactionFilter:
     parsed = _category(category)
+    start, end = _month(start_month, "start_month"), _month(end_month, "end_month")
+    if start and end and start > end:
+        raise ToolError(f"start_month must not be after end_month, got {start!r} > {end!r}")
     return TransactionFilter(
-        start_month=_month(start_month, "start_month"),
-        end_month=_month(end_month, "end_month"),
+        start_month=start,
+        end_month=end,
         categories=None if parsed is None else frozenset({parsed}),
     )
 
 
-def _money(value: Any) -> float:
-    return float(round(value, 2))
+def _money(value: Decimal) -> float:
+    """Round to cents; total, so a huge stored amount can never fail a tool call."""
+    try:
+        return float(round(value, 2))
+    except (InvalidOperation, OverflowError):
+        return round(float(value), 2)
 
 
 def build_mcp_server(ctx: AppContext) -> MCPServer:
     """Build the MCP server; tools reach services only through the given context."""
-    server = MCPServer("finanllm")
+    server = MCPServer("finanllm", version=finanllm.__version__)
+    mask = redact if ctx.settings.mcp_redact_output else (lambda text: text)
 
     @server.tool()
     def get_summary(start_month: str | None = None, end_month: str | None = None) -> dict[str, Any]:
@@ -87,14 +100,13 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         txs = ctx.insights.view(_filter(start_month, end_month, category)).transactions[:capped]
         return [
             {
-                "id": tx.id,
+                "id": tx.id if _DERIVED_ID.fullmatch(tx.id) else mask(tx.id),
                 "date": tx.date.isoformat(),
                 "amount": _money(tx.amount),
-                "description": redact(tx.description)
-                if ctx.settings.mcp_redact_output
-                else tx.description,
+                "description": mask(tx.description),
                 "category": tx.category.value if tx.category else None,
-                "source": tx.source,
+                # Free text via POST /transactions (up to 100 chars), so it may carry PII.
+                "source": mask(tx.source),
             }
             for tx in txs
         ]
@@ -134,12 +146,18 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             "rationale": prediction.rationale,
         }
 
+    if ctx.settings.mcp_allow_ingest:
+        # Least privilege (S3): agents only see the tool when the operator enabled it.
+        _register_ingest_csv(server, ctx)
+
+    return server
+
+
+def _register_ingest_csv(server: MCPServer, ctx: AppContext) -> None:
     @server.tool()
     def ingest_csv(path: str) -> dict[str, Any]:
-        """Load a CSV from the server's ingest directory (if enabled); idempotent."""
+        """Load a CSV from the server's ingest directory; idempotent."""
         settings = ctx.settings
-        if not settings.mcp_allow_ingest:
-            raise ToolError("ingest_csv is disabled; set FINANLLM_MCP_ALLOW_INGEST=true to enable")
         requested = Path(path)
         if requested.is_absolute() or requested.drive or requested.anchor:
             raise ToolError("path must be relative to FINANLLM_INGEST_DIR")
@@ -147,6 +165,10 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         target = (root / requested).resolve()
         if not target.is_relative_to(root):
             raise ToolError(f"path {path!r} is outside the allowed ingest directory")
+        # Windows device names (CON, NUL, COM1.csv) resolve inside the root; directories and
+        # other files are refused too. Only an existing regular .csv file is read.
+        if target.suffix.lower() != ".csv" or not target.is_file():
+            raise ToolError(f"path {path!r} is not an existing .csv file in the ingest directory")
         try:
             report = ctx.ingestion.ingest(build_csv_source(settings, target))
         except SourceError as exc:
@@ -155,8 +177,6 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
                 f"could not ingest {path!r}: file missing, unreadable or malformed"
             ) from exc
         return {"read": report.read, "added": report.added, "classified": report.classified}
-
-    return server
 
 
 def run_stdio(settings: Settings | None = None) -> None:
