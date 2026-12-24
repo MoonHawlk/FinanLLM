@@ -761,7 +761,7 @@ flowchart LR
       <li>Run <code>uv sync --extra ui --extra api --extra pdf</code> for the dashboard, API and PDF.<span class="result">Result: uv creates <code>.venv</code> from <code>uv.lock</code>.</span></li>
       <li>Run <code>uv run finanllm --help</code>.<span class="result">Result: the help lists ingest, classify, eval, dashboard, api, mcp, stream-demo and report.</span></li>
     </ol>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (20 MB). <code>uv sync --all-extras</code> installs everything (89 packages, 307 MB) and is what CI uses.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (20 MB). <code>uv sync --all-extras</code> installs everything (89 packages, 307 MB) and is what CI uses.</p><p>A plain <code>uv sync</code> removes extras it is not told to keep. Add an extra later with <code>uv sync --inexact --extra &lt;name&gt;</code>.</p></aside>
   </div>
 
   <div class="procedure" id="proc-dashboard">
@@ -854,7 +854,7 @@ flowchart LR
   <div class="procedure" id="proc-ofx">
     <h3><span class="proc-id">IP-2</span>OFX statements</h3>
     <ol>
-      <li>Run <code>uv sync --extra ofx</code>.</li>
+      <li>Run <code>uv sync --inexact --extra ofx</code>.</li>
       <li>Put the <code>.ofx</code> files in one folder.</li>
       <li>Run <code>uv run finanllm ingest --source ofx --path extratos</code>.<span class="result">Result: the command prints read, added and classified counts.</span></li>
       <li>Set <code>FINANLLM_SOURCE=ofx</code> and <code>FINANLLM_OFX_PATH</code> to use the folder in the dashboard.</li>
@@ -865,7 +865,7 @@ flowchart LR
     <h3><span class="proc-id">IP-3</span>Databricks SQL</h3>
     <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>The token gives access to your workspace. Keep it in <code>.env</code> only. Never commit it or paste it into a ticket.</p></aside>
     <ol>
-      <li>Run <code>uv sync --extra databricks</code>.</li>
+      <li>Run <code>uv sync --inexact --extra databricks</code>.</li>
       <li>Set <code>FINANLLM_DATABRICKS_HOST</code>, <code>FINANLLM_DATABRICKS_HTTP_PATH</code> and <code>FINANLLM_DATABRICKS_TOKEN</code> in <code>.env</code>.</li>
       <li>Set <code>FINANLLM_DATABRICKS_QUERY</code> to a query that returns date, amount and description columns.</li>
       <li>Set <code>FINANLLM_SOURCE=databricks</code>.</li>
@@ -878,7 +878,7 @@ flowchart LR
     <h3><span class="proc-id">IP-4</span>MCP server in Claude Desktop</h3>
     <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>The agent receives amounts, dates and categories. Descriptions are redacted by default (<code>FINANLLM_MCP_REDACT_OUTPUT=true</code>). Keep <code>ingest_csv</code> disabled unless you need it.</p></aside>
     <ol>
-      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Open <code>%APPDATA%\Claude\claude_desktop_config.json</code> in a text editor.</li>
       <li>Add the <code>finanllm</code> entry below, with your repository path.</li>
     </ol>
@@ -899,7 +899,7 @@ flowchart LR
   <div class="procedure" id="proc-mcp-code">
     <h3><span class="proc-id">IP-5</span>MCP server in Claude Code</h3>
     <ol>
-      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Run <code>claude mcp add finanllm -- uv --directory C:/path/to/FinanLLM run --extra mcp finanllm mcp</code>.</li>
       <li>Run <code>claude mcp list</code>.<span class="result">Result: <code>finanllm</code> is listed as connected.</span></li>
     </ol>
@@ -909,7 +909,7 @@ flowchart LR
   <div class="procedure" id="proc-mcp-client">
     <h3><span class="proc-id">IP-6</span>MCP client (another MCP server as a source)</h3>
     <ol>
-      <li>Run <code>uv sync --extra mcp</code>.</li>
+      <li>Run <code>uv sync --inexact --extra mcp</code>.</li>
       <li>Set <code>FINANLLM_SOURCE=mcp</code> in <code>.env</code>.</li>
       <li>Set <code>FINANLLM_MCP_COMMAND=python</code> and <code>FINANLLM_MCP_ARGS=["tests/fixtures/mcp_fixture_server.py"]</code> to try the fixture server.</li>
       <li>Set <code>FINANLLM_MCP_TOOL</code> to the tool that returns transactions.</li>
@@ -921,7 +921,7 @@ flowchart LR
   <div class="procedure" id="proc-kafka">
     <h3><span class="proc-id">IP-7</span>Kafka topic</h3>
     <ol>
-      <li>Run <code>uv sync --extra kafka --extra ui</code>.</li>
+      <li>Run <code>uv sync --inexact --extra kafka --extra ui</code>.</li>
       <li>Set <code>FINANLLM_SOURCE=kafka</code>, <code>FINANLLM_KAFKA_BOOTSTRAP_SERVERS</code> and <code>FINANLLM_KAFKA_TOPIC</code> in <code>.env</code>.</li>
       <li>Run <code>uv run finanllm dashboard</code> and open the Ao vivo page.</li>
       <li>Send JSON messages such as <code>{"date": "2024-05-01", "amount": -12.5, "description": "Padaria"}</code>.<span class="result">Result: new rows appear in the live feed within one refresh.</span></li>
@@ -961,7 +961,7 @@ flowchart LR
     <aside class="adv warning" role="note"><p class="adv-label">WARNING</p><p>Redacted descriptions leave your machine and a third party processes them. Person names are not redacted. Get the data owner's consent first.</p></aside>
     <ol>
       <li>Complete the checklist <a href="#checklist-remote-llm">Before using a remote LLM</a>.</li>
-      <li>Run <code>uv sync --extra anthropic</code>.</li>
+      <li>Run <code>uv sync --inexact --extra anthropic</code>.</li>
       <li>Set <code>FINANLLM_LLM_PROVIDER=anthropic</code> in <code>.env</code>.</li>
       <li>Set <code>FINANLLM_ALLOW_REMOTE_LLM=true</code> in <code>.env</code>.</li>
       <li>Set <code>FINANLLM_ANTHROPIC_API_KEY</code> in <code>.env</code>.</li>
@@ -999,13 +999,13 @@ flowchart LR
     <tbody>
       <tr><td>Every category is <code>Não categorizado</code>; rationale says <code>LLM call failed: Ollama request failed</code>.</td><td>Ollama is not running, or the model is not pulled. On the author's machine <code>OLLAMA_MODELS</code> pointed to <code>E:\Models</code>, which did not exist (D11).</td><td>Start Ollama. Run <code>ollama list</code>. Create the models folder or unset <code>OLLAMA_MODELS</code>. Run <code>ollama pull llama3.1</code>. Use <code>FINANLLM_LLM_PROVIDER=fake</code> to demo meanwhile.</td></tr>
       <tr><td><code>Error: The anthropic provider sends transaction descriptions to a third party; set FINANLLM_ALLOW_REMOTE_LLM=true …</code></td><td>Remote providers are opt-in (S2).</td><td>Use <code>ollama</code>, or complete the remote-LLM checklist and set <code>FINANLLM_ALLOW_REMOTE_LLM=true</code>.</td></tr>
-      <tr><td><code>Missing extra: pip install "finanllm[ofx]"</code> (or another extra)</td><td>The optional dependency group for that feature is not installed.</td><td>Run <code>uv sync --extra &lt;name&gt;</code>, for example <code>uv sync --extra ofx</code>.</td></tr>
+      <tr><td><code>Missing extra: pip install "finanllm[ofx]"</code> (or another extra)</td><td>The optional dependency group for that feature is not installed.</td><td>Run <code>uv sync --inexact --extra &lt;name&gt;</code>, for example <code>uv sync --inexact --extra ofx</code>.</td></tr>
       <tr><td>MCP tool error: <code>ingest_csv is disabled; set FINANLLM_MCP_ALLOW_INGEST=true to enable</code></td><td>Least privilege: ingest is off by default (S3).</td><td>Set <code>FINANLLM_MCP_ALLOW_INGEST=true</code> only if needed. Put the file inside <code>FINANLLM_INGEST_DIR</code> and pass a relative path.</td></tr>
       <tr><td>MCP tool error: <code>path … is outside the allowed ingest directory</code></td><td>The path is absolute or resolves outside <code>FINANLLM_INGEST_DIR</code>.</td><td>Move the file into the ingest directory and pass its relative path.</td></tr>
       <tr><td>HTTP 401 <code>Missing or invalid X-API-Key</code> on <code>POST /classify</code> or <code>POST /transactions</code></td><td><code>FINANLLM_API_KEY</code> is set on the server and the request has no matching header.</td><td>Send the key in the <code>X-API-Key</code> header. In the demos, type it in the API key field.</td></tr>
       <tr><td>Uvicorn or Dash exits with <code>[Errno 10048]</code> or "address already in use"</td><td>Another process uses port 8000 or 8050.</td><td>Start with <code>--port</code> and a free port, or stop the other process (<code>Get-NetTCPConnection -LocalPort 8000</code> shows its PID).</td></tr>
       <tr><td><code>docker compose</code> fails with "cannot connect to the Docker daemon" or a missing <code>dockerDesktopLinuxEngine</code> pipe</td><td>Docker Desktop is not running.</td><td>Start Docker Desktop, wait for the engine, run the command again.</td></tr>
-      <tr><td>Relatório page: the Baixar PDF button is disabled with a hint about the <code>pdf</code> extra</td><td><code>fpdf2</code> is not installed.</td><td>Run <code>uv sync --extra pdf</code> and restart the dashboard. <code>GET /report.pdf</code> answers 501 for the same cause.</td></tr>
+      <tr><td>Relatório page: the Baixar PDF button is disabled with a hint about the <code>pdf</code> extra</td><td><code>fpdf2</code> is not installed.</td><td>Run <code>uv sync --inexact --extra pdf</code> and restart the dashboard. <code>GET /report.pdf</code> answers 501 for the same cause.</td></tr>
       <tr><td><code>Error: debug mode exposes the Werkzeug debugger; use --host 127.0.0.1</code></td><td><code>finanllm dashboard --debug</code> with a non-loopback host.</td><td>Use <code>--debug</code> only with <code>--host 127.0.0.1</code>. Never expose debug mode.</td></tr>
       <tr><td><code>WARNING: binding to 0.0.0.0 exposes this server on the network</code></td><td>A wildcard host was chosen.</td><td>Complete the checklist <a href="#checklist-expose">Before exposing services</a>, or bind to 127.0.0.1.</td></tr>
       <tr><td><code>GET /manual</code> answers 404 "Manual not found"</td><td>The installation has neither the packaged manual nor <code>docs/manual/index.html</code>.</td><td>Reinstall from a wheel built in the repository, or run from a source checkout.</td></tr>
