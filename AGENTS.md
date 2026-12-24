@@ -10,18 +10,22 @@ Package `src/finanllm`:
 - `domain` — pure models and rules (money is `Decimal`). Imports nothing from `finanllm`.
 - `ports` — protocols (sources, classifier, repository, LLM client).
 - `services` — use cases. Import only `domain` and `ports`.
-- `adapters` — concrete I/O (CSV/OFX, Databricks, Kafka, Ollama, Anthropic, fake).
+- `adapters` — concrete I/O (CSV/OFX, Databricks, MCP client, Kafka, simulated stream, Ollama,
+  Anthropic, fake, in-memory repository).
 - `presentation` — policies: design-token themes (`themes/*.toml`), color/format rules and
   renderer-neutral view models built from `InsightsView`. No Dash, Plotly or PDF library.
 - `reports` — PDF renderer over view models (`pdf` extra).
 - `api`, `ui`, `mcp`, `cli` — delivery layers. Never import `finanllm.adapters`.
-  `ui` renders presentation view models with a `Theme`; no hex color literals outside the
-  theme TOMLs (enforced by a test), and `assets/style.css` uses only `var(--role)`.
+  `ui` renders presentation view models with a `Theme`. No hex color literals anywhere in the
+  package outside the theme TOMLs (enforced by a test; the token validator's error message is
+  the one allowed exception). `assets/style.css` uses only `var(--role)`, and a test checks
+  those names against the theme roles.
 - `bootstrap` — the only module that wires adapters into services.
 - `config` — settings from environment (`.env.example`).
 
-Dependency rule (enforced by import-linter): `domain` ← `ports` ← `services` ←
-`presentation` ← delivery layers; only `bootstrap` imports `adapters`.
+Dependency rule (import-linter layers, top to bottom): `cli` → `api` | `ui` | `mcp` →
+`reports` → `bootstrap` | `presentation` → `services` → `ports` → `domain`. Only `bootstrap`
+imports `adapters`.
 
 ## Commands
 
