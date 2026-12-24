@@ -1,9 +1,9 @@
 # FinanLLM
 
-LLM-assisted personal finance analytics: ingest bank data, classify transactions with a local open-source model, and explore the balance in a multi-page dashboard or an executive PDF.
+LLM-assisted personal finance analytics. A Streamlit proof of concept, refactored into a tested ports-and-adapters Python package: ingest bank data, classify transactions with a local open-source model (the classifier sends only redacted descriptions), and explore the balance in a multi-page dashboard, a REST API, an MCP server or an executive PDF.
 
 [![CI](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![Dashboard overview](docs/assets/dashboard.png)
 
@@ -14,7 +14,7 @@ More views: [categories](docs/assets/dashboard-categorias.png), [dark theme](doc
 - **Ports and adapters.** Domain, ports and services have no I/O. Import-linter enforces the dependency rule in CI. See the manual: [architecture](docs/manual/index.html#architecture).
 - **Design patterns with reasons.** Each pattern is documented with the problem it solves: [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions).
 - **Back end, policies and front ends are separate.** A `presentation` layer (design tokens, formatting rules, view models) lets you restyle the dashboard and the PDF without touching services or data exposure.
-- **LLM classification with guardrails.** Ollama (local, open source) first, Claude opt-in; PII is redacted before any model call.
+- **LLM classification with guardrails.** Ollama (local, open source) first, Claude opt-in; PII is redacted by default before any model call.
 - **Many integrations.** CSV, OFX, Databricks, MCP, Kafka, a simulated stream and an HTTP push endpoint.
 - **Agent-driven development.** See [Built with agents](#built-with-agents).
 
@@ -55,12 +55,13 @@ Only `bootstrap` imports adapters. Front ends never do.
 ## Quickstart
 
 1. Install uv from <https://docs.astral.sh/uv/>.
-2. Clone the repository and enter the folder.
-3. Run `uv sync --extra ui --extra pdf`.
-4. Run `uv run finanllm dashboard`.
-5. Open <http://127.0.0.1:8050> in a browser.
+2. Clone the repository.
+3. Open a terminal in the repository root.
+4. Run `uv sync --extra ui --extra pdf`.
+5. Run `uv run finanllm dashboard`.
+6. Open <http://127.0.0.1:8050> in a browser.
 
-`uv sync --all-extras` installs everything (about 307 MB).
+`uv sync --all-extras` installs everything (about 308 MB).
 
 The default source is the bundled sample CSV and the default provider is the offline `fake` classifier. No network is needed. Run `uv run finanllm --help` for all commands: `ingest`, `classify`, `eval`, `dashboard`, `api`, `mcp`, `report`, `stream-demo`.
 
@@ -68,24 +69,32 @@ The default source is the bundled sample CSV and the default provider is the off
 
 The core installs `pydantic`, `pydantic-settings`, `typer` and `httpx`. Add extras per use: `ofx`, `api`, `ui`, `mcp`, `pdf`, `databricks`, `kafka`, `anthropic`, or `all`.
 
-| Docker image extras | Packages | Size |
+| Install (extras) | Packages | Size |
 |---|---:|---:|
-| core | 22 | 20 MB |
-| `api` + `pdf` + `ofx` | 35 | 63 MB |
-| `mcp` + `ofx` | 48 | 64 MB |
-| `ui` + `pdf` + `ofx` (dashboard) | 52 | 146 MB |
-| `all` | 89 | 307 MB |
+| core | 22 | 19 MB |
+| `api` + `pdf` + `ofx` (api image) | 35 | 63 MB |
+| `mcp` + `ofx` (mcp image) | 48 | 64 MB |
+| `ui` + `pdf` + `ofx` (dashboard image) | 53 | 147 MB |
+| `all` | 90 | 308 MB |
 
-Measured with uv on 2026-12-23.
+Installed `site-packages` (`uv sync --frozen --no-dev --no-editable`), measured on Windows on 2026-12-24.
 
 ## Docker
 
-Docker files are provided (`Dockerfile`, `docker-compose.yml`); the images have not been build-verified on the author's machine yet.
+One multi-stage `Dockerfile` builds one image per delivery layer, and `docker-compose.yml` runs the API and the dashboard. All three targets were built and smoke-tested on 2026-12-24 with Docker 29.8.0:
 
-1. Run `docker compose up api dashboard`.
+| Image | Size | Smoke test |
+|---|---:|---|
+| `api` | 226 MB | `/health` and `/manual` served from the image |
+| `dashboard` | 344 MB | served by waitress; container health check healthy |
+| `mcp` | 192 MB | stdio `initialize` and tool listing through `docker run -i` |
+
+The images run as a non-root user (uid 10001) with a read-only virtualenv, and compose publishes ports on 127.0.0.1 only.
+
+1. Run `docker compose up -d --build`.
 2. Open <http://127.0.0.1:8050> for the dashboard.
 
-To add a local Ollama server, run `docker compose --profile llm up`.
+To classify with a local Ollama model, follow [IP-11](docs/manual/index.html#proc-docker): set `FINANLLM_LLM_PROVIDER=ollama`, start with `--profile llm` and pull the model. The compose Ollama image is pinned to `ollama/ollama:0.40.25`. Remote providers are not available in Docker: the images do not include the `anthropic` extra, and compose does not forward `FINANLLM_ALLOW_REMOTE_LLM` or `FINANLLM_ANTHROPIC_API_KEY`.
 
 ## Integrations
 
@@ -98,7 +107,7 @@ To add a local Ollama server, run `docker compose --profile llm up`.
 | Simulated stream | core | `finanllm stream-demo` |
 | Kafka | `kafka` | Consume a topic |
 | HTTP push `POST /transactions` | `api` | API key required when configured |
-| MCP server for agents | `mcp` | Least-privilege tools, redacted output |
+| MCP server for agents | `mcp` | Least-privilege tools, redacted descriptions |
 
 ## Dashboard and report
 
@@ -106,19 +115,20 @@ Pages: Visão geral, Categorias, Transações, Ao vivo, Classificador, Relatóri
 
 ## LLM providers
 
-- **Ollama** (recommended): local, open-weight models. Set `FINANLLM_LLM_PROVIDER=ollama`.
+- **Ollama** (recommended): local, open-weight models. Set `FINANLLM_LLM_PROVIDER=ollama`. A non-local `FINANLLM_OLLAMA_HOST` also needs `FINANLLM_ALLOW_REMOTE_LLM=true`.
 - **Claude** (opt-in): set `FINANLLM_LLM_PROVIDER=anthropic` and `FINANLLM_ALLOW_REMOTE_LLM=true`. Without the opt-in the provider is refused.
 - **fake**: deterministic offline baseline, used by default and in all tests.
 
-Copy `.env.example` for every setting.
+Every setting is listed in `.env.example`; copy it to `.env`.
 
 ## Security
 
-- PII (CPF, CNPJ, e-mail, phone, long numbers) is redacted before any LLM call and in MCP outputs.
+- PII (CPF, CNPJ, e-mail, card, phone, runs of 6+ digits) is redacted by default before any LLM call and in descriptions returned by MCP tools.
 - The classifier sends only the redacted description to a model; amounts and dates stay in the process. MCP tools return transaction data to the connected agent (descriptions redacted).
-- Remote LLMs are off unless `FINANLLM_ALLOW_REMOTE_LLM=true`.
-- The MCP server is least-privilege: ingest is disabled by default and limited to one directory.
-- API POST routes accept an API key (`FINANLLM_API_KEY`); `POST /redact` stays open because it is pure and touches no stored data. Services bind to localhost by default.
+- Remote LLMs (Claude, or Ollama on another machine) are off unless `FINANLLM_ALLOW_REMOTE_LLM=true`.
+- The MCP server is least-privilege: `ingest_csv` is not even listed unless enabled, and then it reads one directory only.
+- `POST /transactions` and `POST /classify` require the API key when `FINANLLM_API_KEY` is set; `POST /redact` stays open because it is pure and touches no stored data. GET routes have no key.
+- Services bind to localhost by default. The API and the dashboard answer `400 Invalid host header` to a `Host` header that is not in `FINANLLM_ALLOWED_HOSTS` (DNS-rebinding guard); behind a reverse proxy, add its public host name to that list.
 
 Details: [SECURITY.md](SECURITY.md).
 
@@ -130,11 +140,11 @@ Details: [SECURITY.md](SECURITY.md).
 |---|---:|---:|---:|
 | fake (offline baseline) | 80 | 0.812 | 0.784 |
 
-Run the same command with `--provider ollama` to compare a real model.
+Ollama and Claude have not been evaluated yet (no local model or API key was available); only the offline baseline above is measured. Run the same command with `--provider ollama` to compare a real model.
 
 ## Tests
 
-`uv run pytest`: 550 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 793 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -155,15 +165,15 @@ src/finanllm/
 
 ## Documentation
 
-- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements). The section links work when the manual is served (`uv run finanllm api`, then `/manual`) or published on GitHub Pages; GitHub's file view shows the HTML source.
+- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements). The section links work when the manual is served (`uv run finanllm api`, then `/manual`); GitHub's file view shows the HTML source.
 - [SECURITY.md](SECURITY.md)
 - [AGENTS.md](AGENTS.md): guide for coding agents
 - [Design spec](docs/superpowers/specs/2026-12-23-modular-architecture-design.md) and [plan](docs/superpowers/plans/2026-12-23-modular-architecture.md)
 
 ## Built with agents
 
-The refactor from a Streamlit proof of concept was written as a spec, then a task plan. Each task was implemented by one agent subagent and checked by a separate reviewer subagent, with a ledger recording the outcome. Tests, lint, types and architecture contracts gate every commit. A human set the goals and made the decisions.
+The refactor from a Streamlit proof of concept was written as a spec, then a task plan (both linked above). One coding agent implemented each task and a separate reviewer agent checked it. Implementers were required to run the full gate (tests, ruff, mypy and, once the contracts existed, import-linter) before each commit, and CI runs it on every push and pull request. A human set the goals and made the decisions.
 
 ## License
 
-MIT (the `LICENSE` file is added separately).
+MIT. See [LICENSE](LICENSE).
