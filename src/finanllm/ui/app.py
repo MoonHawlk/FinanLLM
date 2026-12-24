@@ -65,6 +65,18 @@ def resolve_theme(value: object, fallback: Theme) -> Theme:
     return fallback
 
 
+def switchable_themes() -> list[str]:
+    """Themes offered in the switch: the labelled ones first, then any other TOML (not hidden)."""
+    names = available_themes()
+    return [t for t in copy.THEME_LABELS if t in names] + [
+        t for t in names if t not in copy.THEME_LABELS and t not in copy.HIDDEN_THEMES
+    ]
+
+
+def theme_label(name: str) -> str:
+    return copy.THEME_LABELS.get(name, name.capitalize())
+
+
 def _triggered_id() -> str | None:
     """The id of the component that fired the running callback (None outside a callback)."""
     try:
@@ -304,7 +316,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     validate_pages(config.pages)
     streaming = ctx.settings.source in STREAM_SOURCES
     pages = build_pages(config.pages, streaming=streaming, redact_pii=ctx.settings.redact_pii)
-    switchable = [t for t in copy.THEME_LABELS if t in available_themes()]
+    switchable = switchable_themes()
 
     app = Dash(
         __name__,
@@ -343,7 +355,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
                                         dcc.RadioItems(
                                             id="theme-switch",
                                             options=[
-                                                {"label": copy.THEME_LABELS[t], "value": t}
+                                                {"label": theme_label(t), "value": t}
                                                 for t in switchable
                                             ],
                                             value=config.theme,

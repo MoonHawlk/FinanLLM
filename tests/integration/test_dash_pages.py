@@ -350,10 +350,11 @@ def test_central_callback_inputs_and_theme_store(ctx) -> None:
     assert store.data == "dark"
 
 
-def test_theme_switch_offers_light_and_dark(ctx) -> None:
+def test_theme_switch_offers_light_and_dark_first(ctx) -> None:
     app = create_dash_app(ctx, DashboardConfig())
     switch = next(c for c in _walk(app.layout()) if getattr(c, "id", None) == "theme-switch")
-    assert {o["label"] for o in switch.options} == {"Claro", "Escuro"}
+    assert [o["label"] for o in switch.options][:2] == ["Claro", "Escuro"]
+    assert "print" not in {o["value"] for o in switch.options}
 
 
 def test_unknown_widget_in_page_fails_fast(ctx) -> None:

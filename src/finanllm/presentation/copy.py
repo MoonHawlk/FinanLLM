@@ -23,8 +23,10 @@ PAGE_TITLES: dict[str, str] = {
     "report": "Relatório",
 }
 
-# Theme names shown in the theme switch; themes without a label (e.g. print) are not offered.
+# Theme switch: every theme TOML is offered except `HIDDEN_THEMES`; labelled themes come first,
+# in this order, and any other theme is labelled with its capitalised file name.
 THEME_LABELS: dict[str, str] = {"light": "Claro", "dark": "Escuro"}
+HIDDEN_THEMES: frozenset[str] = frozenset({"print"})  # the PDF report theme
 THEME_SWITCH_LABEL = "Tema"
 NAV_LABEL = "Páginas"
 EXPORT_CSV_LABEL = "Exportar CSV"

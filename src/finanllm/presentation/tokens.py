@@ -35,16 +35,17 @@ COLOR_ROLES: tuple[str, ...] = (
     "other",
 )
 _REQUIRED: tuple[str, ...] = (*COLOR_ROLES, "series", "font_family", "radius_px", "space_px")
-# Opaque hex (#rrggbb) or rgb()/rgba(); nothing else can reach generated CSS or figures.
-_CHANNEL = r"\s*\d{1,3}\s*"
+# Opaque hex (#rrggbb) or rgb()/rgba() with 0-255 channels and a 0-1 alpha; nothing else can
+# reach generated CSS, figures or the PDF. Checked with `fullmatch` (no trailing newline).
+_CHANNEL = r"\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)\s*"
 _COLOR_VALUE = re.compile(
-    rf"^#[0-9a-fA-F]{{6}}$|^rgb\({_CHANNEL},{_CHANNEL},{_CHANNEL}\)$"
-    rf"|^rgba\({_CHANNEL},{_CHANNEL},{_CHANNEL},\s*(0|1|0?\.\d+|1\.0+)\s*\)$"
+    rf"#[0-9a-fA-F]{{6}}|rgb\({_CHANNEL},{_CHANNEL},{_CHANNEL}\)"
+    rf"|rgba\({_CHANNEL},{_CHANNEL},{_CHANNEL},\s*(?:0|1|0?\.\d+|1\.0+)\s*\)"
 )
 
 
 def _check_color(field: str, value: str) -> str:
-    if not _COLOR_VALUE.match(value):
+    if not _COLOR_VALUE.fullmatch(value):
         raise ValueError(f"{field}: {value!r} is not #rrggbb, rgb(...) or rgba(...)")
     return value
 
