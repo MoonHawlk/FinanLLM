@@ -77,7 +77,7 @@ The core installs `pydantic`, `pydantic-settings`, `typer` and `httpx`. Add extr
 | `ui` + `pdf` + `ofx` (dashboard image) | 53 | 147 MB |
 | `all` | 90 | 308 MB |
 
-Installed `site-packages` (`uv sync --frozen --no-dev --no-editable`), measured on Windows on 2026-12-24.
+Size on disk of the installed `site-packages` (`uv sync --frozen --no-dev --no-editable`, MiB), measured on Windows on 2026-12-24.
 
 ## Docker
 
