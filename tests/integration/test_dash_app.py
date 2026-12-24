@@ -73,14 +73,15 @@ def test_interval_only_for_streams(ctx) -> None:
 def test_central_callback_returns_one_card_per_widget(ctx) -> None:
     pages = _pages(available_widgets())
     update = make_update_callback(ctx, pages, load_theme("light"))
-    children = update("/", None, None, [Category.MORADIA.value], None, "", "light", 0)
+    children, _key = update("/", None, None, [Category.MORADIA.value], None, "", "light", 0)
     assert len(children) == len(pages[0].widgets)
 
 
 def test_callback_with_no_matches_still_returns_children(ctx) -> None:
     pages = _pages(available_widgets())
     update = make_update_callback(ctx, pages, load_theme("light"))
-    assert len(update("/", "2099-01", None, None, None, "", "light", 0)) == len(pages[0].widgets)
+    children, _key = update("/", "2099-01", None, None, None, "", "light", 0)
+    assert len(children) == len(pages[0].widgets)
 
 
 def test_export_callback_returns_filtered_csv(ctx) -> None:
@@ -133,14 +134,15 @@ def test_report_callback_has_one_input_and_five_states(ctx) -> None:
 def test_stream_mode_adds_interval_to_central_callback(tmp_path) -> None:
     stream_ctx = build_context(Settings(source="simulated", cache_path=tmp_path / "c.json"))
     app = create_dash_app(stream_ctx, _config(["kpis"]))
-    entry = app.callback_map["page-content.children"]
+    entry = next(v for k, v in app.callback_map.items() if "page-content.children" in k)
     assert ("refresh", "n_intervals") in [(i["id"], i["property"]) for i in entry["inputs"]]
     assert "refresh" in _ids(app.layout())
 
 
 def test_unknown_category_values_are_ignored(ctx) -> None:
     update = make_update_callback(ctx, _pages(["kpis"]), load_theme("light"))
-    assert len(update("/", None, None, ["not-a-category"], None, "", "light", 0)) == 1
+    children, _key = update("/", None, None, ["not-a-category"], None, "", "light", 0)
+    assert len(children) == 1
 
 
 def test_index_injects_theme_custom_properties(ctx) -> None:

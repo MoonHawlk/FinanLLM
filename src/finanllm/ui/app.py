@@ -17,6 +17,7 @@ from dash import Dash, Input, Output, State, dcc, html, no_update
 from dash import ctx as dash_ctx
 from dash.dcc import send_bytes, send_string  # type: ignore[attr-defined]
 from dash.development.base_component import Component
+from dash.exceptions import MissingCallbackContextException
 
 from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
@@ -33,6 +34,7 @@ from finanllm.ui.pages import (
     find_page,
     has_live_widget,
     nav_links,
+    normalize_path,
     not_found,
 )
 from finanllm.ui.widgets.classifier_demo import (
@@ -67,8 +69,31 @@ def _triggered_id() -> str | None:
     """The id of the component that fired the running callback (None outside a callback)."""
     try:
         return str(dash_ctx.triggered_id) if dash_ctx.triggered_id is not None else None
-    except Exception:  # no request context (direct calls, e.g. in tests)
+    except MissingCallbackContextException:  # no request context (direct calls, e.g. tests)
         return None
+
+
+def rendered_key(
+    pathname: str | None,
+    start: str | None,
+    end: str | None,
+    categories: Sequence[str] | None,
+    sources: Sequence[str] | None,
+    text: str | None,
+    theme_name: str | None,
+) -> str:
+    """What a render shows: (path, filters, theme), normalised so equal views compare equal."""
+    return json.dumps(
+        [
+            normalize_path(pathname),
+            start,
+            end,
+            sorted(categories or []),
+            sorted(sources or []),
+            (text or "").strip(),
+            theme_name,
+        ]
+    )
 
 
 def make_update_callback(
@@ -76,11 +101,14 @@ def make_update_callback(
     pages: Sequence[Page],
     fallback: Theme,
     triggered: Callable[[], str | None] = _triggered_id,
-) -> Callable[..., list[Component] | Any]:
-    """The central callback: (pathname, filters, theme[, tick]) -> the current page's cards.
+) -> Callable[..., tuple[Any, Any]]:
+    """The central callback: (pathname, filters, theme[, tick], rendered) -> (cards, key).
 
-    A stream tick on a page without a live widget returns `no_update`, so static pages (and
-    the classifier's textarea focus) are not disturbed by the refresh interval.
+    `rendered` is the `rendered-key` store: the key of what `page-content` currently shows.
+    A stream tick skips (`no_update`) only when the page has no live widget AND the rendered
+    key matches the request, so static pages (and the classifier's textarea focus) are left
+    alone. The skip never depends on the trigger alone: a tick may replace an in-flight
+    navigation or filter request (Dash drops the older response), and that tick must render.
     """
 
     def update(
@@ -91,16 +119,20 @@ def make_update_callback(
         sources: Sequence[str] | None,
         text: str | None,
         theme_name: str | None = None,
-        _tick: int | None = None,
-    ) -> list[Component] | Any:
+        *extra: Any,
+    ) -> tuple[Any, Any]:
+        rendered = extra[-1] if extra else None  # the State comes last, after the tick
+        key = rendered_key(pathname, start, end, categories, sources, text, theme_name)
         page = find_page(pages, pathname)
+        static = page is None or not has_live_widget(page)
+        if triggered() == "refresh" and static and rendered == key:
+            return no_update, no_update
         if page is None:
-            return not_found(pages)
-        if triggered() == "refresh" and not has_live_widget(page):
-            return no_update
+            return not_found(pages), key
         theme = resolve_theme(theme_name, fallback)
         view = ctx.insights.view(f.build_filter(start, end, categories, sources, text))
-        return [card(w, w.render(view, theme), page.sizes.get(w.id)) for w in page.widgets]
+        cards = [card(w, w.render(view, theme), page.sizes.get(w.id)) for w in page.widgets]
+        return cards, key
 
     return update
 
@@ -284,8 +316,8 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     )
     app.index_string = index_string(fallback)
 
-    # Stream mode re-renders the page on each tick; the transactions table keeps the
-    # user's sort/page via persistence, but the full payload is still resent (known cost).
+    # In stream mode only pages with a live widget (kpis, live_feed) re-render on ticks; the
+    # other pages refresh on navigation, filter or theme change.
     def layout() -> Component:
         # Evaluated per page load, so filter options include data ingested since startup.
         # Limitation: options do not refresh on interval ticks, only on reload.
@@ -296,6 +328,8 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
                 dcc.Location(id="url", refresh=False),
                 dcc.Store(id="theme", storage_type="local", data=config.theme),
                 dcc.Store(id=STORE_ID, storage_type="session"),
+                # Key of what `page-content` shows (memory: empty again after a reload).
+                dcc.Store(id="rendered-key", storage_type="memory"),
                 html.Header(
                     [
                         html.H1(config.title, className="app-title"),
@@ -345,9 +379,11 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     inputs = [Input("url", "pathname"), *_FILTER_INPUTS, Input("theme", "data")]
     if streaming:
         inputs.append(Input("refresh", "n_intervals"))
-    app.callback(Output("page-content", "children"), inputs)(
-        make_update_callback(ctx, pages, fallback)
-    )
+    app.callback(
+        [Output("page-content", "children"), Output("rendered-key", "data")],
+        inputs,
+        State("rendered-key", "data"),
+    )(make_update_callback(ctx, pages, fallback))
     app.callback(Output("nav", "children"), Input("url", "pathname"))(make_nav_callback(pages))
     app.clientside_callback(_THEME_JS, Output("theme", "data"), Input("theme-switch", "value"))
     app.callback(
