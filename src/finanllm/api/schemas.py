@@ -1,10 +1,10 @@
 """Request and response models. Money is float rounded to 2 decimals at this edge."""
 
 import datetime
-from decimal import Decimal
-from typing import Self
+from decimal import Decimal, InvalidOperation
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from finanllm.domain import Category, Transaction, make_transaction_id, parse_category
 from finanllm.domain.metrics import MonthPoint, Summary
@@ -13,7 +13,11 @@ from finanllm.services import IngestReport
 
 
 def money(value: Decimal) -> float:
-    return float(round(value, 2))
+    """Round to cents for JSON; total, so a huge stored amount can never fail a response."""
+    try:
+        return float(round(value, 2))
+    except (InvalidOperation, OverflowError):
+        return round(float(value), 2)
 
 
 class HealthOut(BaseModel):
@@ -84,7 +88,8 @@ class MonthPointOut(BaseModel):
 
 class TransactionIn(BaseModel):
     date: datetime.date
-    amount: Decimal = Field(allow_inf_nan=False)
+    # At most 13 integer digits and cents: keeps every aggregate quantizable (no 500s later).
+    amount: Decimal = Field(allow_inf_nan=False, max_digits=15, decimal_places=2)
     description: str = Field(min_length=1, max_length=500)
     category: str | None = Field(default=None, description="Unknown values map to uncategorized.")
     id: str | None = Field(
@@ -121,8 +126,12 @@ class IngestReportOut(BaseModel):
         return cls(read=r.read, added=r.added, classified=r.classified)
 
 
+# Same bounds as every other description input (TransactionIn, RedactIn, MCP, dashboard).
+Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
 class ClassifyIn(BaseModel):
-    descriptions: list[str] = Field(min_length=1, max_length=100)
+    descriptions: list[Description] = Field(min_length=1, max_length=100)
 
 
 class PredictionOut(BaseModel):

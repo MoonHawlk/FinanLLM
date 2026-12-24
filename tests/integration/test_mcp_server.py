@@ -20,7 +20,6 @@ TOOLS = {
     "spending_by_category",
     "monthly_trend",
     "classify_transaction",
-    "ingest_csv",
 }
 
 
@@ -60,12 +59,20 @@ def error_text(result: CallToolResult) -> str:
     return " ".join(getattr(block, "text", "") for block in result.content)
 
 
-def test_lists_all_six_tools(ctx: AppContext) -> None:
+def tool_names(ctx: AppContext) -> set[str]:
     async def run() -> set[str]:
         async with Client(build_mcp_server(ctx)) as client:
             return {tool.name for tool in (await client.list_tools()).tools}
 
-    assert asyncio.run(run()) == TOOLS
+    return asyncio.run(run())
+
+
+def test_lists_five_read_tools_by_default(ctx: AppContext) -> None:
+    assert tool_names(ctx) == TOOLS
+
+
+def test_ingest_csv_is_listed_only_when_enabled(tmp_path: Path) -> None:
+    assert tool_names(_ingest_ctx(tmp_path)) == TOOLS | {"ingest_csv"}
 
 
 def test_get_summary_matches_domain_metrics(ctx: AppContext) -> None:
@@ -167,7 +174,8 @@ def test_ingest_csv_missing_file_does_not_leak_server_paths(tmp_path: Path) -> N
 
 def test_ingest_csv_disabled_by_default(ctx: AppContext) -> None:
     result = call(ctx, "ingest_csv", {"path": CSV.name})
-    assert "FINANLLM_MCP_ALLOW_INGEST" in error_text(result)
+    assert "ingest_csv" in error_text(result)
+    assert len(ctx.repository.all()) == 4
 
 
 def test_ingest_csv_rejects_traversal(tmp_path: Path) -> None:
@@ -232,5 +240,104 @@ def test_classify_transaction_rejects_bad_descriptions(ctx: AppContext, descript
     )
 
 
-def test_server_name(ctx: AppContext) -> None:
-    assert build_mcp_server(ctx).name == "finanllm"
+def test_server_name_and_version(ctx: AppContext) -> None:
+    import finanllm
+
+    async def run() -> tuple[str, str]:
+        async with Client(build_mcp_server(ctx)) as client:
+            info = client.server_info
+            return info.name, info.version
+
+    assert asyncio.run(run()) == ("finanllm", finanllm.__version__)
+    assert finanllm.__version__
+
+
+def test_reversed_month_range_is_a_tool_error(ctx: AppContext) -> None:
+    for tool in ("get_summary", "list_transactions", "spending_by_category"):
+        result = call(ctx, tool, {"start_month": "2024-06", "end_month": "2024-05"})
+        assert "start_month must not be after end_month" in error_text(result)
+
+
+def test_money_is_total() -> None:
+    from decimal import Decimal
+
+    from finanllm.mcp.server import _money
+
+    assert _money(Decimal("1E+30")) == 1e30
+    assert _money(Decimal("-12.34")) == -12.34
+
+
+def test_mcp_output_redacts_free_text_source_and_id(tmp_path: Path) -> None:
+    import datetime
+    from decimal import Decimal
+
+    from finanllm.domain import Transaction
+
+    ctx = _ingest_ctx(tmp_path)
+    ctx.ingestion.ingest_items(
+        [
+            Transaction(
+                id="cpf 123.456.789-09",
+                date=datetime.date(2024, 5, 1),
+                amount=Decimal("-1"),
+                description="x",
+                source="joao@x.com",
+            )
+        ]
+    )
+    row = structured(ctx, "list_transactions")[0]
+    assert row["source"] == "[EMAIL]"
+    assert row["id"] == "cpf [CPF]"
+
+
+@pytest.mark.parametrize(
+    "tx_id", ["1234567890123456", "12345678901234567890", "1234567890123456-1"]
+)
+def test_mcp_output_masks_all_digit_ids(tmp_path: Path, tx_id: str) -> None:
+    import datetime
+    from decimal import Decimal
+
+    from finanllm.domain import Transaction
+
+    ctx = _ingest_ctx(tmp_path)
+    tx = Transaction(
+        id=tx_id, date=datetime.date(2024, 5, 1), amount=Decimal("-1"), description="x"
+    )
+    ctx.ingestion.ingest_items([tx])
+    assert structured(ctx, "list_transactions")[0]["id"] != tx_id
+
+
+def test_mcp_output_keeps_hash_ids(tmp_path: Path) -> None:
+    ctx = _ctx_with_pii(tmp_path)
+    tx = ctx.repository.all()[0]
+    row = structured(ctx, "list_transactions")[0]
+    assert row["id"] == tx.id
+    assert row["source"] == tx.source
+
+
+@pytest.mark.parametrize("path", ["CON", "NUL", "nul.csv", "COM1.csv", "sub", "notes.txt"])
+def test_ingest_csv_rejects_devices_directories_and_non_csv(tmp_path: Path, path: str) -> None:
+    root = tmp_path / "ingest"
+    (root / "sub").mkdir(parents=True)
+    (root / "notes.txt").write_text("date,amount,description\n", encoding="utf-8")
+    ctx = _ingest_ctx(tmp_path, ingest_dir=root)
+    text = error_text(call(ctx, "ingest_csv", {"path": path}))
+    assert "existing .csv file" in text and str(tmp_path) not in text
+    assert ctx.repository.all() == []
+
+
+def test_ingest_csv_rejects_symlink_escape(tmp_path: Path) -> None:
+    import os
+
+    root = tmp_path / "ingest"
+    root.mkdir()
+    outside = tmp_path / "outside.csv"
+    outside.write_text(CSV.read_text(encoding="utf-8"), encoding="utf-8")
+    try:
+        os.symlink(outside, root / "link.csv")
+    except OSError:
+        pytest.skip("creating symlinks needs privileges on this platform")
+    ctx = _ingest_ctx(tmp_path, ingest_dir=root)
+    text = error_text(call(ctx, "ingest_csv", {"path": "link.csv"}))
+    assert "outside" in text and str(tmp_path) not in text
+    assert ctx.repository.all() == []

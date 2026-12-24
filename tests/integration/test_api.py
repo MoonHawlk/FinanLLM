@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -5,11 +6,14 @@ from fastapi.testclient import TestClient
 
 import finanllm
 from finanllm.api import create_api
+from finanllm.api.schemas import money
 from finanllm.bootstrap import build_context, load_initial_data
 from finanllm.config import Settings
 from finanllm.domain import metrics
 
 CSV = Path(__file__).resolve().parents[1] / "fixtures" / "api_small.csv"
+# TestClient sends `Host: testserver`; the production default allows loopback names only.
+TEST_HOSTS = ["127.0.0.1", "localhost", "testserver"]
 
 
 @pytest.fixture
@@ -21,6 +25,7 @@ def ctx(tmp_path):
             csv_decimal=",",
             llm_provider="fake",
             cache_path=tmp_path / "cache.json",
+            allowed_hosts=TEST_HOSTS,
         )
     )
     load_initial_data(context)
@@ -134,6 +139,16 @@ def test_classify(client: TestClient) -> None:
 def test_classify_bounds(client: TestClient) -> None:
     assert client.post("/classify", json={"descriptions": []}).status_code == 422
     assert client.post("/classify", json={"descriptions": ["a"] * 101}).status_code == 422
+    assert client.post("/classify", json={"descriptions": ["a" * 501]}).status_code == 422
+    assert client.post("/classify", json={"descriptions": [""]}).status_code == 422
+    assert client.post("/classify", json={"descriptions": ["ok", "   "]}).status_code == 422
+    assert client.post("/classify", json={"descriptions": ["a" * 500]}).status_code == 200
+
+
+def test_classify_strips_whitespace(client: TestClient) -> None:
+    padded = client.post("/classify", json={"descriptions": ["  Pix - Recebido de Ana  "]})
+    assert padded.status_code == 200
+    assert padded.json()[0]["category"] == "Receitas"
 
 
 def test_openapi_lists_all_paths(client: TestClient) -> None:
@@ -179,6 +194,7 @@ def secured(tmp_path) -> TestClient:
             llm_provider="fake",
             cache_path=tmp_path / "cache.json",
             api_key=SecretStr("s3cret"),
+            allowed_hosts=TEST_HOSTS,
         )
     )
     load_initial_data(context)
@@ -250,3 +266,67 @@ def test_report_pdf_without_extra_is_501(client: TestClient, monkeypatch) -> Non
     response = client.get("/report.pdf")
     assert response.status_code == 501
     assert 'pip install "finanllm[pdf]"' in response.json()["detail"]
+
+
+@pytest.mark.parametrize("amount", ["1e30", "12345678901234567890", "10.005", "1E+14"])
+def test_push_rejects_unbounded_amounts(client: TestClient, amount: str) -> None:
+    item = {"date": "2024-05-01", "amount": amount, "description": "big"}
+    assert client.post("/transactions", json=[item]).status_code == 422
+    assert client.get("/summary").status_code == 200
+    assert client.get("/insights/monthly-trend").status_code == 200
+
+
+def test_push_accepts_the_largest_bounded_amount(client: TestClient) -> None:
+    item = {"date": "2024-05-01", "amount": "-9999999999999.99", "description": "big"}
+    assert client.post("/transactions", json=[item]).status_code == 201
+    assert client.get("/summary").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(Decimal("1E+30"), 1e30), (Decimal("1E+400"), float("inf")), (Decimal("-12.34"), -12.34)],
+)
+def test_money_is_total(value: Decimal, expected: float) -> None:
+    assert money(value) == pytest.approx(expected)
+
+
+def test_reversed_month_range_is_422(client: TestClient) -> None:
+    params = {"start_month": "2024-06", "end_month": "2024-05"}
+    for path in ("/summary", "/transactions", "/insights/by-category", "/report.pdf"):
+        response = client.get(path, params=params)
+        assert response.status_code == 422, path
+        assert "start_month" in response.text
+
+
+def test_openapi_documents_auth_and_pdf_errors(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "401" in paths["/transactions"]["post"]["responses"]
+    assert "401" in paths["/classify"]["post"]["responses"]
+    pdf = paths["/report.pdf"]["get"]["responses"]
+    assert "501" in pdf
+    assert "application/pdf" in pdf["200"]["content"]
+
+
+@pytest.fixture
+def default_hosts_client(tmp_path) -> TestClient:
+    """The production default allow-list: loopback names only."""
+    settings = Settings(llm_provider="fake", cache_path=tmp_path / "c.json", csv_path=CSV)
+    assert settings.allowed_hosts == ["127.0.0.1", "localhost"]
+    return TestClient(create_api(build_context(settings)))
+
+
+@pytest.mark.parametrize("host", ["attacker.example:8000", "attacker.example", "testserver"])
+def test_foreign_host_header_is_rejected(default_hosts_client: TestClient, host: str) -> None:
+    for path in ("/health", "/transactions"):
+        assert default_hosts_client.get(path, headers={"Host": host}).status_code == 400
+    response = default_hosts_client.post(
+        "/classify", json={"descriptions": ["a"]}, headers={"Host": host}
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost:8000", "127.0.0.1:8000", "localhost", "LOCALHOST:8000"]
+)
+def test_loopback_host_header_is_accepted(default_hosts_client: TestClient, host: str) -> None:
+    assert default_hosts_client.get("/health", headers={"Host": host}).status_code == 200

@@ -15,7 +15,12 @@ REPO_MANUAL = Path(__file__).resolve().parents[2] / "docs" / "manual" / "index.h
 
 
 def _client(tmp_path: Path, **overrides: object) -> TestClient:
-    settings = Settings(llm_provider="fake", cache_path=tmp_path / "cache.json", **overrides)
+    settings = Settings(
+        llm_provider="fake",
+        cache_path=tmp_path / "cache.json",
+        allowed_hosts=["testserver"],  # TestClient's Host header
+        **overrides,
+    )
     return TestClient(create_api(build_context(settings)))
 
 

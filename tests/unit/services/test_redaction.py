@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from finanllm.services.redaction import redact
@@ -63,4 +65,47 @@ def test_extra_pii_vectors(text: str, expected: str) -> None:
 
 @pytest.mark.parametrize("text", ["02/08/2024 23:06 R$ 1.234,56", "Mercado R$ 1.234,56"])
 def test_dates_and_amounts_are_not_changed(text: str) -> None:
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["x" * 200_000, "a@" + "b" * 200_000, "a@" * 100_000, "a@b." * 50_000, "1." * 100_000],
+)
+def test_redaction_is_linear_on_hostile_input(text: str) -> None:
+    started = time.perf_counter()
+    redact(text)
+    assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("x" * 70 + "@gmail.com", "[EMAIL]"),
+        ("joao.silva+x@gmail.com.br", "[EMAIL]"),
+        ("a@b.co", "[EMAIL]"),
+        ("a@b.co+joao@x.com", "[EMAIL]"),
+        ("a@b.co.joao@x.com", "[EMAIL]"),
+        ("de x@y.com, z@w.com", "de [EMAIL], [EMAIL]"),
+    ],
+)
+def test_email_variants_are_masked(text: str, expected: str) -> None:
+    assert redact(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Cartao 1234.5678.9012.3456", "Cartao [CARTAO]"),
+        ("Amex 3782 822463 10005", "Amex [CARTAO]"),
+        ("Amex 3782-822463-10005", "Amex [CARTAO]"),
+        ("Amex 3782.822463.10005", "Amex [CARTAO]"),
+    ],
+)
+def test_dotted_and_amex_cards_are_masked(text: str, expected: str) -> None:
+    assert redact(text) == expected
+
+
+@pytest.mark.parametrize("text", ["Mensalidade 2023-2024", "IPTU 2024/2025"])
+def test_year_ranges_are_kept(text: str) -> None:
     assert redact(text) == text

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     csv_path: Path = Path("data/sample/transactions_sample.csv")
     csv_sep: str = ","
     csv_decimal: str = "."
+    csv_encoding: str = "utf-8-sig"
     ofx_path: Path = Path("extratos")
 
     databricks_host: str | None = None
@@ -38,6 +39,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["fake", "ollama", "anthropic"] = "fake"
     llm_model: str | None = None
     ollama_host: str = "http://localhost:11434"
+    ollama_timeout_s: float = Field(default=120.0, gt=0)
     anthropic_api_key: SecretStr | None = None
 
     redact_pii: bool = True
@@ -50,6 +52,9 @@ class Settings(BaseSettings):
 
     api_key: SecretStr | None = None
     api_host: str = "127.0.0.1"
+    # Host-header allow-list for the HTTP servers (DNS-rebinding guard). Add the LAN name or IP
+    # when binding beyond loopback or serving behind a reverse proxy.
+    allowed_hosts: list[str] = ["127.0.0.1", "localhost"]
 
     cache_path: Path = Path(".cache/predictions.json")
     classify_on_ingest: bool = True

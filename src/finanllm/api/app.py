@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import finanllm
 from finanllm.api.deps import filter_from_query, get_ctx, require_api_key
@@ -31,7 +32,13 @@ from finanllm.reports import build_report_pdf
 Ctx = Annotated[AppContext, Depends(get_ctx)]
 Filter = Annotated[TransactionFilter, Depends(filter_from_query)]
 
-PDF_RESPONSE: dict[int | str, dict[str, Any]] = {200: {"content": {"application/pdf": {}}}}
+PDF_RESPONSE: dict[int | str, dict[str, Any]] = {
+    200: {"content": {"application/pdf": {}}},
+    501: {"description": "The pdf extra is not installed"},
+}
+AUTH_RESPONSE: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Missing or invalid X-API-Key (only when FINANLLM_API_KEY is set)"}
+}
 
 system = APIRouter(tags=["system"])
 transactions = APIRouter(tags=["transactions"])
@@ -77,9 +84,7 @@ def summary(ctx: Ctx, f: Filter) -> SummaryOut:
     return SummaryOut.from_domain(ctx.insights.view(f).summary)
 
 
-@insights.get(
-    "/report.pdf", response_class=Response, responses={200: {"content": {"application/pdf": {}}}}
-)
+@insights.get("/report.pdf", response_class=Response, responses=PDF_RESPONSE)
 def report_pdf(ctx: Ctx, f: Filter) -> Response:
     """Executive report as a PDF attachment (needs the `pdf` extra; 501 without it)."""
     try:
@@ -105,7 +110,12 @@ def list_transactions(
     return [TransactionOut.from_domain(tx) for tx in txs]
 
 
-@transactions.post("/transactions", status_code=201, dependencies=[Depends(require_api_key)])
+@transactions.post(
+    "/transactions",
+    status_code=201,
+    dependencies=[Depends(require_api_key)],
+    responses=AUTH_RESPONSE,
+)
 def push_transactions(
     ctx: Ctx, body: Annotated[list[TransactionIn], Body(max_length=1000)]
 ) -> IngestReportOut:
@@ -127,7 +137,7 @@ def monthly_trend(ctx: Ctx, f: Filter) -> list[MonthPointOut]:
     return [MonthPointOut.from_domain(p) for p in ctx.insights.view(f).monthly_trend]
 
 
-@classification.post("/classify", dependencies=[Depends(require_api_key)])
+@classification.post("/classify", dependencies=[Depends(require_api_key)], responses=AUTH_RESPONSE)
 def classify(ctx: Ctx, body: ClassifyIn) -> list[PredictionOut]:
     """Classify free-text descriptions with the configured LLM provider."""
     predictions = ctx.classification.classify_descriptions(body.descriptions)
@@ -151,6 +161,9 @@ def create_api(ctx: AppContext) -> FastAPI:
         description="Personal finance analytics: insights, push ingestion and classification.",
     )
     app.state.ctx = ctx
+    # DNS-rebinding guard: a hostile page that rebinds its name to 127.0.0.1 still sends its
+    # own Host header, so only the configured names reach the routes (spec S4).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ctx.settings.allowed_hosts)
     for router in (system, transactions, insights, classification):
         app.include_router(router)
     return app
