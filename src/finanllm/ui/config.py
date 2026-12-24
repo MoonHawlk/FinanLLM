@@ -4,18 +4,27 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from finanllm.ui.widgets import available_widgets
+DEFAULT_WIDGETS = [
+    "kpis",
+    "monthly_trend",
+    "expenses_by_category",
+    "category_mix",
+    "top_income",
+    "top_expenses",
+    "transactions_table",
+    "live_feed",
+]
 
 
 @dataclass(frozen=True)
 class DashboardConfig:
     title: str = "FinanLLM"
-    widgets: list[str] = field(default_factory=available_widgets)
+    widgets: list[str] = field(default_factory=lambda: list(DEFAULT_WIDGETS))
     refresh_ms: int = 5000
 
 
 def load_dashboard_config(path: Path) -> DashboardConfig:
-    """Load the config; a missing file yields defaults with every registered widget."""
+    """Load the config; a missing file yields the default widgets in their canonical order."""
     if not path.is_file():
         return DashboardConfig()
     data = tomllib.loads(path.read_text(encoding="utf-8"))

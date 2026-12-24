@@ -6,7 +6,7 @@ from dash.development.base_component import Component
 from finanllm.domain import Transaction
 from finanllm.services import InsightsView
 from finanllm.ui.formatting import brl
-from finanllm.ui.theme import FONT, INK
+from finanllm.ui.theme import FONT, INK, TABLE_HEADER
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -26,7 +26,7 @@ def _table(txs: list[Transaction]) -> Component:
             }
             for tx in txs
         ],
-        style_header={"fontWeight": "600", "backgroundColor": "#ffffff", "color": "#666666"},
+        style_header=TABLE_HEADER,
         style_cell={
             "fontFamily": FONT,
             "color": INK,

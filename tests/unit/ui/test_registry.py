@@ -47,7 +47,8 @@ def test_all_default_widgets_registered() -> None:
 
 def test_missing_config_file_gives_defaults(tmp_path: Path) -> None:
     cfg = load_dashboard_config(tmp_path / "absent.toml")
-    assert cfg == DashboardConfig(widgets=available_widgets())
+    assert cfg.widgets == DEFAULT_ORDER
+    assert cfg == DashboardConfig(widgets=DEFAULT_ORDER)
     assert cfg.title == "FinanLLM"
     assert cfg.refresh_ms == 5000
 
@@ -62,3 +63,20 @@ def test_config_file_overrides(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('title = "X"\nrefresh_ms = 1000\nwidgets = ["kpis"]\n', encoding="utf-8")
     assert load_dashboard_config(path) == DashboardConfig("X", ["kpis"], 1000)
+
+
+def test_register_rejects_duplicate_ids() -> None:
+    from finanllm.ui.widgets import register
+    from finanllm.ui.widgets.base import Widget
+
+    class Dup(Widget):
+        id = "kpis"
+        title = "x"
+        size = "sm"
+
+        def render(self, view):  # type: ignore[no-untyped-def]
+            raise NotImplementedError
+
+    with pytest.raises(ValueError, match="already registered"):
+        register(Dup)
+    assert available_widgets().count("kpis") == 1

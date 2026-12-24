@@ -23,10 +23,12 @@ def build_filter(
     text: str | None,
 ) -> TransactionFilter:
     """Turn raw component values into a filter; empty selections mean 'no restriction'."""
+    known = {c.value: c for c in Category}
+    chosen = frozenset(known[c] for c in categories or () if c in known)
     return TransactionFilter(
         start_month=start or None,
         end_month=end or None,
-        categories=frozenset(Category(c) for c in categories) if categories else None,
+        categories=chosen or None,
         sources=frozenset(sources) if sources else None,
         text=(text or "").strip() or None,
     )

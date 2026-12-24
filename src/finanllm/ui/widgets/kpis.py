@@ -46,7 +46,11 @@ class Kpis(Widget):
         d = view.month_delta
         balance_delta = None
         if d and d.balance_diff is not None and d.balance_diff != 0:
-            balance_delta = _delta(brl(d.balance_diff), d.balance_diff > 0, True)
+            balance_delta = _delta(
+                f"{'+' if d.balance_diff > 0 else ''}{brl(d.balance_diff)}",
+                d.balance_diff > 0,
+                True,
+            )
         income_delta = None
         if d and d.income_pct:
             income_delta = _delta(pct(d.income_pct), d.income_pct > 0, True)

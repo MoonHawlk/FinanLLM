@@ -9,6 +9,8 @@ _REGISTRY: dict[str, type[Widget]] = {}
 
 def register(cls: type[Widget]) -> type[Widget]:
     """Class decorator registering a widget under its `id`."""
+    if cls.id in _REGISTRY:
+        raise ValueError(f"Widget id {cls.id!r} is already registered")
     _REGISTRY[cls.id] = cls
     return cls
 

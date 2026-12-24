@@ -6,7 +6,7 @@ from dash.development.base_component import Component
 
 from finanllm.services import InsightsView
 from finanllm.ui.formatting import brl
-from finanllm.ui.theme import GRAPH_CONFIG, SLOTS, base_layout
+from finanllm.ui.theme import AXIS, GRAPH_CONFIG, GRID, INK_SECONDARY, SLOTS, base_layout
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -37,13 +37,18 @@ class ExpensesByCategory(Widget):
             **base_layout(
                 margin={"l": 8, "r": 90, "t": 16, "b": 32},
                 showlegend=False,
-                xaxis={"gridcolor": "#e7e7e7", "zeroline": False, "showline": False},
+                xaxis={
+                    "gridcolor": GRID,
+                    "zeroline": False,
+                    "showline": False,
+                    "tickfont": {"color": INK_SECONDARY, "size": 12},
+                },
                 yaxis={
                     "autorange": "reversed",
                     "automargin": True,
                     "showgrid": False,
-                    "linecolor": "#c2c2c2",
-                    "tickfont": {"color": "#666666", "size": 12},
+                    "linecolor": AXIS,
+                    "tickfont": {"color": INK_SECONDARY, "size": 12},
                 },
             ),
             height=320,

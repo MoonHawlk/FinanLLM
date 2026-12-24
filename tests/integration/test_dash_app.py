@@ -70,3 +70,29 @@ def test_export_callback_returns_filtered_csv(ctx) -> None:
     assert result["filename"].endswith(".csv")
     assert "Aluguel" in result["content"]
     assert "Salário" not in result["content"]
+
+
+def test_export_callback_has_one_input_and_five_states(ctx) -> None:
+    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"]))
+    entry = app.callback_map["export-download.data"]
+    assert [i["id"] for i in entry["inputs"]] == ["export-button"]
+    assert [s["id"] for s in entry["state"]] == [
+        "filter-start",
+        "filter-end",
+        "filter-categories",
+        "filter-sources",
+        "filter-text",
+    ]
+
+
+def test_stream_mode_adds_interval_to_central_callback(tmp_path) -> None:
+    stream_ctx = build_context(Settings(source="simulated", cache_path=tmp_path / "c.json"))
+    app = create_dash_app(stream_ctx, DashboardConfig(widgets=["kpis"]))
+    entry = app.callback_map["..widget-kpis.children.."]
+    assert ("refresh", "n_intervals") in [(i["id"], i["property"]) for i in entry["inputs"]]
+    assert "refresh" in _ids(app.layout())
+
+
+def test_unknown_category_values_are_ignored(ctx) -> None:
+    update = make_update_callback(ctx, get_widgets(["kpis"]))
+    assert len(update(None, None, ["not-a-category"], None, "", 0)) == 1

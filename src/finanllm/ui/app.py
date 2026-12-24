@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from dash import Dash, Input, Output, dcc, html
+from dash import Dash, Input, Output, State, dcc, html
 from dash.dcc import send_string  # type: ignore[attr-defined]
 from dash.development.base_component import Component
 
@@ -25,6 +25,7 @@ _FILTER_INPUTS = [
     Input(f.SOURCES, "value"),
     Input(f.TEXT, "value"),
 ]
+_FILTER_STATES = [State(i.component_id, i.component_property) for i in _FILTER_INPUTS]
 _FORMULA_CHARS = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -106,6 +107,8 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         update_title=None,
     )
 
+    # Stream mode re-renders every widget on each tick; the transactions table keeps the
+    # user's sort/page via persistence, but the full payload is still resent (known cost).
     def layout() -> Component:
         # Evaluated per page load, so filter options include data ingested since startup.
         # Limitation: options do not refresh on interval ticks, only on reload.
@@ -138,7 +141,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     app.callback(
         Output("export-download", "data"),
         Input("export-button", "n_clicks"),
-        *_FILTER_INPUTS,
+        *_FILTER_STATES,
         prevent_initial_call=True,
     )(make_export_callback(ctx))
     return app

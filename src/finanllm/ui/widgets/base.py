@@ -18,7 +18,11 @@ def empty_state(text: str = EMPTY_TEXT) -> Component:
 
 
 class Widget(ABC):
-    """A dashboard card. `render` is pure: no callbacks, no I/O."""
+    """A dashboard card. `render` is pure: no callbacks, no I/O.
+
+    `bind` is an optional setup hook, called once by `create_dash_app` with deployment facts
+    (currently whether the source streams) before the first render.
+    """
 
     id: ClassVar[str]
     title: ClassVar[str]

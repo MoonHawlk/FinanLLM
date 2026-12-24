@@ -52,6 +52,12 @@ CATEGORY_COLORS: dict[Category, str] = {
 }
 OTHER_LABEL = "Outros"
 
+TABLE_HEADER: dict[str, str] = {
+    "fontWeight": "600",
+    "backgroundColor": SURFACE,
+    "color": INK_SECONDARY,
+}
+
 GRAPH_CONFIG: Any = {"displayModeBar": False}
 
 

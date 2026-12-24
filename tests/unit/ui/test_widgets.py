@@ -112,3 +112,108 @@ def test_live_feed_states(populated, empty) -> None:
     text = _text(w.render(populated))
     assert "Supermercado" in text and "Salário" in text
     assert "Sem dados" in _text(w.render(empty))
+
+
+def _find(node: object, pred) -> list[Component]:  # type: ignore[no-untyped-def]
+    out: list[Component] = []
+    if isinstance(node, list | tuple):
+        for n in node:
+            out += _find(n, pred)
+    elif isinstance(node, Component):
+        if pred(node):
+            out.append(node)
+        out += _find(getattr(node, "children", None), pred)
+    return out
+
+
+def _view(txs: list[Transaction], f: TransactionFilter | None = None):  # type: ignore[no-untyped-def]
+    return InsightsService(_Repo(txs)).view(f)  # type: ignore[arg-type]
+
+
+def test_kpi_delta_colors_follow_direction_and_polarity() -> None:
+    from finanllm.ui.theme import CRITICAL, GOOD
+
+    txs = [
+        _tx(1, "1000", "a", Category.RECEITAS, 2),
+        _tx(2, "-100", "b", Category.MORADIA, 2),
+        _tx(1, "2000", "c", Category.RECEITAS),
+        _tx(2, "-300", "d", Category.MORADIA),
+    ]
+    (w,) = get_widgets(["kpis"])
+    tiles = _find(
+        w.render(_view(txs)), lambda c: getattr(c, "className", "") in ("tile", "tile tile-hero")
+    )
+    colors = {}
+    for tile in tiles:
+        label = tile.children[0].children
+        delta = tile.children[2]
+        colors[label] = (delta.children, (getattr(delta, "style", None) or {}).get("color"))
+    assert colors["Receitas"][1] == GOOD and "▲" in colors["Receitas"][0]  # income up = good
+    assert colors["Despesas"][1] == CRITICAL and "▲" in colors["Despesas"][0]  # expenses up = bad
+    assert colors["Saldo"][1] == GOOD and "+R$" in colors["Saldo"][0]  # explicit sign
+
+
+def test_kpi_expense_drop_is_good() -> None:
+    from finanllm.ui.theme import GOOD
+
+    txs = [
+        _tx(1, "-300", "a", Category.MORADIA, 2),
+        _tx(1, "-100", "b", Category.MORADIA),
+        _tx(2, "10", "c", Category.RECEITAS),
+    ]
+    (w,) = get_widgets(["kpis"])
+    deltas = _find(w.render(_view(txs)), lambda c: getattr(c, "className", "") == "tile-delta")
+    expense = [
+        d for d in deltas if getattr(d, "style", None) and "▼" in d.children and "%" in d.children
+    ]
+    assert expense and all(d.style["color"] == GOOD for d in expense)
+
+
+def test_category_colors_map_exactly_the_spec_slots() -> None:
+    from finanllm.ui.theme import SLOTS
+
+    expected = [
+        Category.ALIMENTACAO,
+        Category.COMPRAS,
+        Category.TRANSFERENCIAS,
+        Category.MERCADO,
+        Category.SAUDE,
+        Category.TELEFONE,
+        Category.MORADIA,
+    ]
+    assert {c: SLOTS[i] for i, c in enumerate(expected)} == CATEGORY_COLORS
+
+
+def _mix_colors(view) -> dict[str, str]:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["category_mix"])
+    return {t.name: t.marker.color for t in w.render(view).figure.data}
+
+
+def test_category_mix_color_follows_entity_across_filters() -> None:
+    txs = [
+        _tx(1, "-10", "a", Category.ALIMENTACAO),
+        _tx(2, "-20", "b", Category.COMPRAS),
+        _tx(3, "-30", "c", Category.MORADIA),
+        _tx(4, "-40", "d", Category.EDUCACAO),
+    ]
+    full = _mix_colors(_view(txs))
+    only = _mix_colors(_view(txs, TransactionFilter(categories=frozenset({Category.MORADIA}))))
+    assert only["Moradia"] == full["Moradia"] == CATEGORY_COLORS[Category.MORADIA]
+    assert full["Outros"] == only.get("Outros", full["Outros"]) == "#9c9c9c"
+
+
+def test_expenses_by_category_sorted_desc_single_slot(populated) -> None:
+    from finanllm.ui.theme import SLOTS
+
+    (w,) = get_widgets(["expenses_by_category"])
+    bar = w.render(populated).figure.data[0]
+    assert list(bar.x) == sorted(bar.x, reverse=True)
+    assert bar.marker.color == SLOTS[0]
+
+
+def test_monthly_trend_series_colors(populated) -> None:
+    from finanllm.ui.theme import SLOTS
+
+    (w,) = get_widgets(["monthly_trend"])
+    by_name = {t.name: t.marker.color for t in w.render(populated).figure.data}
+    assert by_name == {"Receitas": SLOTS[0], "Despesas": SLOTS[1]}

@@ -1,4 +1,4 @@
-"""Sortable, filterable, paged table of the filtered transactions."""
+"""Sortable, paged table of the filtered transactions."""
 
 from typing import Any
 
@@ -7,12 +7,12 @@ from dash.development.base_component import Component
 
 from finanllm.domain import Category
 from finanllm.services import InsightsView
-from finanllm.ui.theme import CRITICAL, FONT, GOOD, GRID, INK
+from finanllm.ui.theme import CRITICAL, FONT, GOOD, GRID, INK, TABLE_HEADER
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
 _MONEY: Any = {
-    "locale": {"symbol": ["R$ ", ""], "decimal": ",", "group": ".", "grouping": [3]},
+    "locale": {"minus": "-", "symbol": ["R$ ", ""], "decimal": ",", "group": ".", "grouping": [3]},
     "specifier": "$,.2f",
 }
 
@@ -47,8 +47,12 @@ class TransactionsTable(Widget):
             data=rows,
             page_size=15,
             sort_action="native",
-            filter_action="native",
-            style_header={"fontWeight": "600", "backgroundColor": "#ffffff", "color": "#666666"},
+            id="transactions-datatable",
+            # Keep the user's sort/page across stream ticks (the table is re-rendered each tick).
+            persistence=True,
+            persistence_type="session",
+            persisted_props=["sort_by", "page_current"],
+            style_header=TABLE_HEADER,
             style_cell={
                 "fontFamily": FONT,
                 "color": INK,
