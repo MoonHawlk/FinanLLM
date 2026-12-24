@@ -404,3 +404,23 @@ def test_dashboard_ipv6_bind_is_shown_as_a_valid_url(monkeypatch: pytest.MonkeyP
     assert result.exit_code == 0, result.output
     assert "http://[::]:8050/" in result.output
     assert calls[0]["host"] == "::"
+
+
+@pytest.mark.parametrize("host", ["192.168.1.10", "example.com"])
+def test_any_non_loopback_bind_warns(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    result = runner.invoke(app, ["api", "--host", host])
+    assert result.exit_code == 0, result.output
+    assert f"WARNING: binding to {host} exposes this server on the network" in result.output
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+def test_loopback_bind_does_not_warn(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", host])
+    assert result.exit_code == 0, result.output
+    assert "WARNING" not in result.output
+    assert calls[0]["host"] == host

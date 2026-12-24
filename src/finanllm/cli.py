@@ -35,7 +35,6 @@ app = typer.Typer(
 )
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})
 
 
 class Provider(StrEnum):
@@ -95,7 +94,8 @@ def _is_loopback(host: str) -> bool:
 
 
 def _warn_if_exposed(host: str, advice: str) -> None:
-    if host in _WILDCARD_HOSTS:
+    # Any non-loopback bind (wildcard, LAN IP or hostname) may be reachable from the network.
+    if not _is_loopback(host):
         typer.echo(
             f"WARNING: binding to {host} exposes this server on the network; {advice}.", err=True
         )
