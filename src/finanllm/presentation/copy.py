@@ -53,3 +53,6 @@ REPORT_DOWNLOAD_LABEL = "Baixar PDF"
 REPORT_EMPTY = "Sem dados para os filtros selecionados"
 REPORT_PDF_TITLE = "Relatório executivo — FinanLLM"
 REPORT_GENERATED_LABEL = "Gerado em"
+REPORT_NO_FILTERS = "sem filtros"
+REPORT_PAGE_LABEL = "Página"
+REPORT_PDF_MISSING = 'O download em PDF requer o extra "pdf": pip install "finanllm[pdf]"'

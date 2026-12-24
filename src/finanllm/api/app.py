@@ -21,9 +21,7 @@ from finanllm.api.schemas import (
 from finanllm.bootstrap import AppContext
 from finanllm.domain import TransactionFilter
 from finanllm.errors import MissingExtraError
-from finanllm.presentation.presenters import report_model
-from finanllm.presentation.tokens import load_theme
-from finanllm.reports import render_pdf
+from finanllm.reports import build_report_pdf
 
 Ctx = Annotated[AppContext, Depends(get_ctx)]
 Filter = Annotated[TransactionFilter, Depends(filter_from_query)]
@@ -53,9 +51,8 @@ def summary(ctx: Ctx, f: Filter) -> SummaryOut:
 )
 def report_pdf(ctx: Ctx, f: Filter) -> Response:
     """Executive report as a PDF attachment (needs the `pdf` extra; 501 without it)."""
-    model = report_model(ctx.insights.view(f), f)
     try:
-        content = render_pdf(model, load_theme("print"))
+        content = build_report_pdf(ctx.insights.view(f), f)
     except MissingExtraError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     return Response(

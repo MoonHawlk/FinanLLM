@@ -8,15 +8,26 @@ imported lazily.
 """
 
 import datetime
+import importlib.util
+import math
 import re
-from typing import Any
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 
 from finanllm.errors import MissingExtraError
 from finanllm.presentation import copy
-from finanllm.presentation.policies import MISSING, fmt_date
-from finanllm.presentation.tokens import Theme
+from finanllm.presentation.policies import MISSING, brl, fmt_date
+from finanllm.presentation.presenters import report_model
+from finanllm.presentation.tokens import Theme, load_theme
 from finanllm.presentation.viewmodels import BarList, KpiTile, ReportModel, SeriesChart, TableModel
 
+if TYPE_CHECKING:  # annotation only; the import-linter contract ignores type-checking imports
+    from finanllm.domain import TransactionFilter
+    from finanllm.services import InsightsView
+
+REPORT_THEME = "print"
+TOP_EXPENSE_ROWS = 5
+MIN_MONTH_SLOT_MM = 10.0
 PAGE_W = 210.0
 MARGIN = 15.0
 CONTENT_W = PAGE_W - 2 * MARGIN
@@ -37,6 +48,11 @@ def _rgb(theme: Theme, role: str) -> tuple[int, int, int]:
         return int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16)
     r, g, b = (int(n) for n in _DIGITS.findall(value)[:3])
     return r, g, b
+
+
+def pdf_available() -> bool:
+    """True when the optional `pdf` extra (fpdf2) can be imported."""
+    return importlib.util.find_spec("fpdf") is not None
 
 
 def _load_fpdf() -> Any:
@@ -66,8 +82,12 @@ class _Canvas:
         align: str = "left",
         max_w: float | None = None,
         min_size: float = 6,
+        ellipsize: bool = True,
     ) -> None:
-        """Draw text with its baseline at `y`; shrink to `max_w`, or truncate at 6 pt."""
+        """Draw text with its baseline at `y`; shrink to `max_w`, then truncate with "...".
+
+        Numbers pass `ellipsize=False`: a figure is shrunk, never cut.
+        """
         pdf = self.pdf
         text = sanitize(text)
         pdf.set_font(FONT, "B" if bold else "", size)
@@ -75,7 +95,7 @@ class _Canvas:
             while pdf.get_string_width(text) > max_w and size > min_size:
                 size -= 0.5
                 pdf.set_font(FONT, "B" if bold else "", size)
-            while pdf.get_string_width(text) > max_w and len(text) > len(_ELLIPSIS):
+            while ellipsize and pdf.get_string_width(text) > max_w and len(text) > len(_ELLIPSIS):
                 text = text[: -len(_ELLIPSIS) - 1].rstrip() + _ELLIPSIS
         width = pdf.get_string_width(text)
         if align == "right":
@@ -115,15 +135,38 @@ class _Canvas:
         self.pdf.polygon([(x, base), (x + size, base), (x + size / 2, tip)], style="F")
 
 
+def _wrap(pdf: Any, text: str, width: float, max_lines: int) -> list[str]:
+    """Greedy word wrap at the current font; overflow past `max_lines` ends with "..."."""
+    lines: list[str] = []
+    current = ""
+    for word in sanitize(text).split():
+        candidate = f"{current} {word}".strip()
+        if current and pdf.get_string_width(candidate) > width:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    lines.append(current)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while pdf.get_string_width(last + _ELLIPSIS) > width and len(last) > 1:
+            last = last[:-1]
+        lines[-1] = last.rstrip() + _ELLIPSIS
+    return lines
+
+
 def _header(c: _Canvas, model: ReportModel, generated: datetime.date) -> float:
-    c.rect(0, 0, PAGE_W, 34, fill="ink_primary")
+    c.rect(0, 0, PAGE_W, 36, fill="ink_primary")
     x = MARGIN
     c.text(x, 14, copy.REPORT_PDF_TITLE, size=17, bold=True, role="surface")
     c.text(x, 21, f"{copy.REPORT_PERIOD_LABEL}: {model.period}", size=10, role="surface")
-    filters = "; ".join(model.filters) or "sem filtros"
-    c.text(
-        x, 27, f"{copy.REPORT_FILTERS_LABEL}: {filters}", size=8, role="surface", max_w=CONTENT_W
-    )
+    filters = "; ".join(model.filters) or copy.REPORT_NO_FILTERS
+    c.pdf.set_font(FONT, "", 8)
+    for i, line in enumerate(
+        _wrap(c.pdf, f"{copy.REPORT_FILTERS_LABEL}: {filters}", CONTENT_W, max_lines=2)
+    ):
+        c.text(x, 27 + 4 * i, line, size=8, role="surface")
     c.text(
         PAGE_W - MARGIN,
         14,
@@ -132,7 +175,7 @@ def _header(c: _Canvas, model: ReportModel, generated: datetime.date) -> float:
         role="surface",
         align="right",
     )
-    return 42.0
+    return 44.0
 
 
 def _section(c: _Canvas, y: float, title: str) -> float:
@@ -160,6 +203,7 @@ def _kpi_row(c: _Canvas, tiles: tuple[KpiTile, ...], y: float) -> float:
             size=16 if tile.hero else 11,
             bold=True,
             max_w=w - 2 * pad,
+            ellipsize=False,
         )
         if tile.delta:
             c.triangle(x + pad, y + 18.3, 2.2, tile.delta.up, tile.delta.role)
@@ -178,36 +222,36 @@ def _kpi_row(c: _Canvas, tiles: tuple[KpiTile, ...], y: float) -> float:
 
 def _monthly_chart(c: _Canvas, chart: SeriesChart, y: float) -> float:
     y = _section(c, y, copy.TITLES["monthly_trend"])
-    # Legend: one swatch per series, name beside it.
+    # Legend: one swatch per series, name beside it; spacing follows the name widths.
     lx = MARGIN
+    c.pdf.set_font(FONT, "", 8)
     for s in chart.series:
         c.rect(lx, y - 0.5, 3, 3, fill=s.role)
         c.text(lx + 4.5, y + 2, s.name, size=8)
-        lx += 28
+        lx += 4.5 + c.pdf.get_string_width(sanitize(s.name)) + 6
     area_top, area_h = y + 8, 42.0
     base = area_top + area_h
-    all_values = [v for s in chart.series for v in s.values]
-    top = max(all_values, default=0)
-    peak = next(
-        (s.displays[i] for s in chart.series for i, v in enumerate(s.values) if v == top), ""
-    )
-    left = MARGIN + 22  # room for the axis label
-    c.hline(left, MARGIN + CONTENT_W, area_top, "grid")
-    c.text(left - 2, area_top + 1, peak, size=7, role="ink_secondary", align="right")
-    count = len(chart.x)
-    slot = (MARGIN + CONTENT_W - left) / max(count, 1)
+    top = max((v for s in chart.series for v in s.values), default=Decimal(0))
+    left = MARGIN + 22  # room for the axis labels
+    right = MARGIN + CONTENT_W
+    mid = area_top + area_h / 2
+    c.hline(left, right, area_top, "grid")
+    c.hline(left, right, mid, "grid")
+    c.text(left - 2, area_top + 1, brl(top), size=7, role="ink_secondary", align="right")
+    c.text(left - 2, mid + 1, brl(top / 2), size=7, role="ink_secondary", align="right")
+    c.text(left - 2, base + 1, brl(Decimal(0)), size=7, role="ink_secondary", align="right")
+    slot = (right - left) / max(len(chart.x), 1)
     bar_w = min(slot * 0.38, 9.0)
+    step = max(1, math.ceil(MIN_MONTH_SLOT_MM / slot))
     for i, label in enumerate(chart.x_labels):
         cx = left + slot * (i + 0.5)
         for j, s in enumerate(chart.series):
             h = float(s.values[i] / top) * area_h if top else 0.0
-            x = cx - bar_w + j * bar_w
             if h > 0:
-                c.rect(x, base - h, bar_w, h, fill=s.role)
-        step = max(1, round(26 / slot)) if slot < 26 else 1
+                c.rect(cx - bar_w + j * bar_w, base - h, bar_w, h, fill=s.role)
         if i % step == 0:
             c.text(cx, base + 5, label, size=7.5, role="ink_secondary", align="center")
-    c.hline(left, MARGIN + CONTENT_W, base, "axis", 0.4)
+    c.hline(left, right, base, "axis", 0.4)
     return base + 12
 
 
@@ -221,7 +265,7 @@ def _category_bars(c: _Canvas, bars: BarList, y: float) -> float:
         c.text(MARGIN, y + 3, b.label, size=8.5, max_w=label_w - 2)
         w = float(b.value / top) * track if top else 0.0
         c.rect(MARGIN + label_w, y, max(w, 0.4), 4, fill=bars.role)
-        c.text(MARGIN + label_w + w + 2, y + 3, b.display, size=8.5)
+        c.text(MARGIN + label_w + w + 2, y + 3, b.display, size=8.5, ellipsize=False)
         y += 6.2
     return y + 6
 
@@ -236,7 +280,7 @@ def _expenses_table(c: _Canvas, table: TableModel, y: float) -> float:
     ):
         c.text(x, y + 2, col.name, size=8, bold=True, role="ink_secondary", align=align)
     y += 5
-    for date, description, amount in table.rows:
+    for date, description, amount in table.rows[:TOP_EXPENSE_ROWS]:
         c.text(MARGIN, y + 3, date.display, size=8.5)
         c.text(MARGIN + 26, y + 3, description.display, size=8.5, max_w=CONTENT_W - 26 - 40)
         c.text(right, y + 3, amount.display, size=8.5, role=amount.role, align="right")
@@ -264,7 +308,7 @@ def render_pdf(
             # `cell` (not `text`) so fpdf2 substitutes the {nb} total-pages alias.
             self.set_xy(MARGIN + CONTENT_W - 25, 278)
             self.set_font(FONT, "", 8)
-            self.cell(25, 3.2, f"Página {self.page_no()}/{{nb}}", align="R")
+            self.cell(25, 3.2, f"{copy.REPORT_PAGE_LABEL} {self.page_no()}/{{nb}}", align="R")
 
     pdf = _Document(orientation="P", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=24)
@@ -284,3 +328,8 @@ def render_pdf(
     y = _category_bars(canvas, model.top_categories, y)
     _expenses_table(canvas, model.top_expenses, y)
     return bytes(pdf.output())
+
+
+def build_report_pdf(view: "InsightsView", filters: "TransactionFilter") -> bytes:
+    """The one entry point for delivery layers: view + filter -> executive report PDF."""
+    return render_pdf(report_model(view, filters), load_theme(REPORT_THEME))

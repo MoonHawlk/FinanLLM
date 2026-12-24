@@ -22,9 +22,8 @@ from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
 from finanllm.errors import MissingExtraError
 from finanllm.presentation import copy
-from finanllm.presentation.presenters import report_model
 from finanllm.presentation.tokens import Theme, available_themes, load_theme, theme_css
-from finanllm.reports import render_pdf
+from finanllm.reports import build_report_pdf
 from finanllm.ui import filters as f
 from finanllm.ui.config import DashboardConfig, validate_pages
 from finanllm.ui.pages import (
@@ -199,9 +198,8 @@ def make_report_callback(
         text: str | None,
     ) -> dict[str, Any] | Any:
         flt = f.build_filter(start, end, categories, sources, text)
-        model = report_model(ctx.insights.view(flt), flt)
         try:
-            content = render_pdf(model, load_theme("print"))
+            content = build_report_pdf(ctx.insights.view(flt), flt)
         except MissingExtraError:
             return no_update  # the `pdf` extra is missing; the API route reports it as 501
         return send_bytes(content, f"finanllm-relatorio-{today().isoformat()}.pdf")

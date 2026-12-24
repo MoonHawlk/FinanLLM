@@ -13,7 +13,7 @@ from finanllm.presentation.copy import REPORT_EMPTY
 from finanllm.presentation.policies import MISSING
 from finanllm.presentation.tokens import load_theme
 from finanllm.presentation.viewmodels import ReportModel
-from finanllm.reports import render_pdf
+from finanllm.reports import build_report_pdf, pdf_available, render_pdf
 from finanllm.reports.pdf import sanitize
 from finanllm.services import InsightsService
 
@@ -82,8 +82,9 @@ def test_text_carries_period_labels_values_and_top_category() -> None:
 
 def test_text_has_month_labels_and_page_numbers() -> None:
     text = _text(render_pdf(_model(), THEME))
-    assert "fev" in text.lower() or "02" in text
-    assert "1/" in text
+    assert "02/24" in text  # chart-only token: table dates are dd/mm/yyyy
+    assert "03/24" in text
+    assert "Página 1/1" in text
 
 
 def test_top_expense_rows_are_listed_and_long_descriptions_truncated() -> None:
@@ -131,3 +132,72 @@ def test_missing_extra_raises_with_install_hint(monkeypatch: pytest.MonkeyPatch)
 def test_rgb_theme_colors_are_accepted() -> None:
     theme = THEME.model_copy(update={"surface": "rgb(250, 250, 250)", "good": "rgba(0,108,16,1)"})
     assert render_pdf(_model(), theme).startswith(b"%PDF-")
+
+
+def test_income_only_data_renders_with_zero_expense_bars() -> None:
+    text = _text(render_pdf(_model([_tx(3, 1, "100.00", "Salário", Category.RECEITAS)]), THEME))
+    assert "R$ 100,00" in text
+    assert "R$ 0,00" in text  # axis baseline label
+    assert "R$ 50,00" in text  # mid gridline label
+
+
+def test_long_text_is_ellipsized_but_numbers_never_are() -> None:
+    text = _text(render_pdf(_model(), THEME))
+    assert "..." in text  # the 12x "muito longo" description
+    for amount in ("R$ 4.000,00", "R$ 7.500,00", "-R$ 1.234,56"):
+        assert amount in text
+
+
+def test_all_twelve_month_labels_fit() -> None:
+    txs = [_tx(m, 1, "100.00", "Salário", Category.RECEITAS) for m in range(1, 13)]
+    text = _text(render_pdf(_model(txs), THEME))
+    for m in range(1, 13):
+        assert f"{m:02d}/24" in text
+
+
+def test_long_filter_line_wraps_instead_of_truncating() -> None:
+    needle = "zzqx" * 3
+    flt = TransactionFilter(text=" ".join(f"{needle}{i}" for i in range(6)))
+    text = _text(render_pdf(_model(f=flt), THEME))
+    assert f"{needle}0" in text
+    assert f"{needle}5" in text
+
+
+def test_filter_token_absent_from_data_is_printed() -> None:
+    text = _text(render_pdf(_model(f=TransactionFilter(text="qwxz")), THEME))
+    assert "qwxz" in text
+
+
+def test_no_filters_copy_and_table_rows_capped_at_five() -> None:
+    txs = [_tx(3, d, f"-{d}0.00", f"Gasto{d}", Category.MERCADO) for d in range(1, 9)]
+    model = _model(txs)
+    text = _text(render_pdf(model, THEME))
+    assert "sem filtros" in text
+    assert sum(f"Gasto{d}" in text for d in range(1, 9)) == 5
+
+
+def test_legend_lists_every_series() -> None:
+    text = _text(render_pdf(_model(), THEME))
+    assert text.count("Receitas") >= 2 and "Despesas" in text
+
+
+def test_build_report_pdf_matches_render_pdf() -> None:
+    flt = TransactionFilter()
+    view = InsightsService(_Repo(TXS)).view(flt)
+    pdf = build_report_pdf(view, flt)
+    assert pdf.startswith(b"%PDF-")
+    assert "Relatório executivo" in _text(pdf)
+
+
+def test_pdf_available_follows_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert pdf_available() is True
+    monkeypatch.setitem(sys.modules, "fpdf", None)
+    assert pdf_available() is False
+
+
+def test_filter_line_overflow_ends_with_ellipsis() -> None:
+    flt = TransactionFilter(text=" ".join(f"palavra{i:02d}" for i in range(60)))
+    text = _text(render_pdf(_model(f=flt), THEME))
+    assert "palavra00" in text
+    assert "palavra59" not in text
+    assert "..." in text

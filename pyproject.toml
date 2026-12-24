@@ -90,6 +90,7 @@ filterwarnings = [
 
 [tool.importlinter]
 root_package = "finanllm"
+exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Domain is a leaf: imports no other finanllm package"
@@ -147,6 +148,13 @@ ignored_imports = ["finanllm.bootstrap -> finanllm.adapters.**"]
 name = "Reports render view models only"
 type = "forbidden"
 source_modules = ["finanllm.reports"]
-forbidden_modules = ["finanllm.bootstrap", "finanllm.config", "finanllm.services"]
+forbidden_modules = [
+    "finanllm.bootstrap",
+    "finanllm.config",
+    "finanllm.services",
+    "finanllm.ui",
+    "finanllm.api",
+    "finanllm.mcp",
+]
 # presentation (allowed) imports services itself; only direct imports from reports are banned.
 allow_indirect_imports = true

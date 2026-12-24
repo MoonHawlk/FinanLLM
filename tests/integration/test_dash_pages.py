@@ -229,6 +229,22 @@ def test_report_preview_has_enabled_download_button(ctx, pages) -> None:
     assert getattr(button, "disabled", None) in (None, False)
 
 
+def test_report_preview_without_pdf_extra_disables_button_and_shows_hint(
+    ctx, pages, monkeypatch
+) -> None:
+    import sys
+
+    from finanllm.presentation import copy
+
+    monkeypatch.setitem(sys.modules, "fpdf", None)
+    cards = _render(ctx, pages, "/relatorio")
+    nodes = list(_walk(cards[0]))
+    button = next(c for c in nodes if getattr(c, "id", None) == "report-download-button")
+    hint = next(c for c in nodes if getattr(c, "id", None) == "report-pdf-hint")
+    assert button.disabled is True
+    assert hint.children == copy.REPORT_PDF_MISSING
+
+
 def test_filters_are_in_the_shell_and_persist(ctx) -> None:
     app = create_dash_app(ctx, DashboardConfig())
     layout = app.layout()
