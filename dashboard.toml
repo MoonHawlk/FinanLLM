@@ -1,5 +1,7 @@
-# FinanLLM dashboard: title, refresh interval (streams only) and widget order.
+# FinanLLM dashboard: title, theme (a TOML in finanllm/presentation/themes), refresh interval
+# (streams only) and widget order.
 title = "FinanLLM"
+theme = "light"
 refresh_ms = 5000
 widgets = [
   "kpis",

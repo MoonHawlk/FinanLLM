@@ -11,12 +11,16 @@ Package `src/finanllm`:
 - `ports` — protocols (sources, classifier, repository, LLM client).
 - `services` — use cases. Import only `domain` and `ports`.
 - `adapters` — concrete I/O (CSV/OFX, Databricks, Kafka, Ollama, Anthropic, fake).
+- `presentation` — policies: design-token themes (`themes/*.toml`), color/format rules and
+  renderer-neutral view models built from `InsightsView`. No Dash, Plotly or PDF library.
 - `api`, `ui`, `mcp`, `cli` — delivery layers. Never import `finanllm.adapters`.
+  `ui` renders presentation view models with a `Theme`; no hex color literals outside the
+  theme TOMLs (enforced by a test), and `assets/style.css` uses only `var(--role)`.
 - `bootstrap` — the only module that wires adapters into services.
 - `config` — settings from environment (`.env.example`).
 
 Dependency rule (enforced by import-linter): `domain` ← `ports` ← `services` ←
-delivery layers; only `bootstrap` imports `adapters`.
+`presentation` ← delivery layers; only `bootstrap` imports `adapters`.
 
 ## Commands
 

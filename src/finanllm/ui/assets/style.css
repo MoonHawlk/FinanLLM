@@ -1,46 +1,52 @@
-:root {
-  --surface: #ffffff;
-  --page: #f9f9f9;
-  --ink: #191919;
-  --ink-secondary: #666666;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --hairline: rgba(11, 11, 11, 0.10);
-  --good: #006c10;
-  --critical: #dc3c3d;
-  --accent: #257de0;
+/* Layout only. Every color, the font and the card radius/padding come from the theme's
+   custom properties (finanllm.presentation.tokens.theme_css), injected on
+   <html data-theme="...">. Never add a color literal here: add a role to the theme. */
+
+/* Dash 4 core components (dropdowns) read --Dash-* variables: map them to theme roles. */
+:root[data-theme] {
+  --Dash-Fill-Inverse-Strong: var(--surface);
+  --Dash-Text-Primary: var(--ink-primary);
+  --Dash-Text-Strong: var(--ink-primary);
+  --Dash-Text-Weak: var(--ink-secondary);
+  --Dash-Text-Disabled: var(--ink-secondary);
+  --Dash-Stroke-Strong: var(--axis);
+  --Dash-Stroke-Weak: var(--border);
+  --Dash-Fill-Interactive-Strong: var(--series-1);
+  --Dash-Fill-Primary-Hover: var(--page);
+  --Dash-Fill-Primary-Active: var(--grid);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--page);
-  color: var(--ink);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink-primary);
+  font-family: var(--font-family);
 }
 .page { max-width: 1320px; margin: 0 auto; padding: 24px; }
-.app-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.app-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space); }
 .app-title { margin: 0; font-size: 24px; font-weight: 600; }
 .button {
-  background: var(--surface); color: var(--ink); border: 1px solid var(--hairline);
+  background: var(--surface); color: var(--ink-primary); border: 1px solid var(--border);
   border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer;
 }
 .button:hover { border-color: var(--axis); }
 .filter-bar {
   display: grid; grid-template-columns: 1fr 1fr 2fr 2fr 2fr; gap: 12px; align-items: end;
-  background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px;
-  padding: 16px; margin-bottom: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space); margin-bottom: var(--space);
 }
 .filter-label { display: block; font-size: 12px; color: var(--ink-secondary); margin-bottom: 4px; }
 .text-input {
   width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--axis);
   border-radius: 4px; font: inherit; font-size: 14px;
+  background: var(--surface); color: var(--ink-primary);
 }
-.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space); }
 .card {
-  background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px;
-  padding: 16px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space); min-width: 0;
 }
-.card-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.card-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--ink-primary); }
 .span-3 { grid-column: span 3; }
 .span-6 { grid-column: span 6; }
 .span-8 { grid-column: span 8; }
@@ -48,7 +54,7 @@ body {
 .empty-state {
   color: var(--ink-secondary); font-size: 14px; padding: 32px 8px; text-align: center;
 }
-.tiles { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 16px; }
+.tiles { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: var(--space); }
 .tile { padding: 4px 0; }
 .tile-label { font-size: 13px; color: var(--ink-secondary); }
 .tile-value { font-size: 24px; font-weight: 600; margin-top: 4px; }

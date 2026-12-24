@@ -1,0 +1,17 @@
+# Light theme: the validated dataviz palette (light column). Hex colors live only in theme files.
+surface = "#ffffff"
+page = "#f9f9f9"
+ink_primary = "#191919"
+ink_secondary = "#666666"
+grid = "#e7e7e7"
+axis = "#c2c2c2"
+border = "rgba(11,11,11,0.10)"
+good = "#006c10"
+critical = "#dc3c3d"
+warning = "#fbb315"
+other = "#9c9c9c"
+# Categorical slots in fixed order; never cycled, never extended.
+series = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+font_family = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+radius_px = 12
+space_px = 16

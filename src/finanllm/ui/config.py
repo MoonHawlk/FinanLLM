@@ -21,6 +21,7 @@ class DashboardConfig:
     title: str = "FinanLLM"
     widgets: list[str] = field(default_factory=lambda: list(DEFAULT_WIDGETS))
     refresh_ms: int = 5000
+    theme: str = "light"
 
 
 def load_dashboard_config(path: Path) -> DashboardConfig:
@@ -33,4 +34,5 @@ def load_dashboard_config(path: Path) -> DashboardConfig:
         title=str(data.get("title", defaults.title)),
         widgets=[str(w) for w in data.get("widgets", defaults.widgets)],
         refresh_ms=int(data.get("refresh_ms", defaults.refresh_ms)),
+        theme=str(data.get("theme", defaults.theme)),
     )

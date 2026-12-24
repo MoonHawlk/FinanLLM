@@ -58,7 +58,12 @@ files = ["src/finanllm"]
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
-module = ["finanllm.domain.*", "finanllm.ports.*", "finanllm.services.*"]
+module = [
+    "finanllm.domain.*",
+    "finanllm.ports.*",
+    "finanllm.services.*",
+    "finanllm.presentation.*",
+]
 strict = true
 
 [[tool.mypy.overrides]]
@@ -96,22 +101,27 @@ forbidden_modules = [
     "finanllm.errors",
 ]
 
-# Layers, top to bottom. Parenthesised layers are optional: api/ui/mcp/cli are created in
-# Tasks 12-15 and are checked automatically as soon as they exist. Adapters sit outside
-# the stack on purpose: only bootstrap (and tests) wire them, and they may use services.
+# Layers, top to bottom. Parenthesised layers are optional: api/ui/mcp/cli/reports are
+# checked automatically as soon as they exist (cli: Task 15, reports: Task 14c). Adapters sit
+# outside the stack on purpose: only bootstrap (and tests) wire them, and they may use services.
+# `reports` (PDF renderer) has its own layer below the delivery layers, so ui, api and cli can
+# all serve the PDF. `presentation` (policies, tokens, view models) sits between services and
+# the renderers; bootstrap and presentation are independent of each other.
 [[tool.importlinter.contracts]]
 name = "Layered architecture"
 type = "layers"
 layers = [
     "(finanllm.api) | (finanllm.ui) | (finanllm.mcp) | (finanllm.cli)",
-    "finanllm.bootstrap",
+    "(finanllm.reports)",
+    "finanllm.bootstrap | finanllm.presentation",
     "finanllm.services",
     "finanllm.ports",
     "finanllm.domain",
 ]
 
 # Consumers are listed as their packages are created (a forbidden contract needs existing
-# source modules): api, mcp and ui so far; cli joins in Task 15.
+# source modules): api, mcp, ui and presentation so far; cli (Task 15) and reports (Task 14c)
+# join when they exist.
 [[tool.importlinter.contracts]]
 name = "Inner layers and consumers never import adapters"
 type = "forbidden"
@@ -122,6 +132,7 @@ source_modules = [
     "finanllm.api",
     "finanllm.mcp",
     "finanllm.ui",
+    "finanllm.presentation",
 ]
 forbidden_modules = ["finanllm.adapters"]
 # bootstrap is the only sanctioned path to adapters; every other edge stays checked.

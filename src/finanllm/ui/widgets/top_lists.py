@@ -1,59 +1,48 @@
 """Compact top-5 tables for income and expenses."""
 
+from typing import Literal
+
 from dash.dash_table.DataTable import DataTable
 from dash.development.base_component import Component
 
-from finanllm.domain import Transaction
+from finanllm.presentation.presenters import top_table
+from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
-from finanllm.ui.formatting import brl
-from finanllm.ui.theme import FONT, INK, TABLE_HEADER
+from finanllm.ui.figures import table_cell, table_header
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
+_WIDTHS = {"date": "100px", "amount": "130px"}
 
-def _table(txs: list[Transaction]) -> Component:
+
+def _table(view: InsightsView, kind: Literal["income", "expense"], theme: Theme) -> Component:
+    model = top_table(view, kind)
+    if model.is_empty:
+        return empty_state()
     return DataTable(
-        columns=[
-            {"name": "Data", "id": "date"},
-            {"name": "Descrição", "id": "description"},
-            {"name": "Valor", "id": "amount"},
-        ],
+        columns=[{"name": c.name, "id": c.id} for c in model.columns],
         data=[
-            {
-                "date": tx.date.strftime("%d/%m/%Y"),
-                "description": tx.description,
-                "amount": brl(tx.amount),
-            }
-            for tx in txs
+            {c.id: cell.display for c, cell in zip(model.columns, row, strict=True)}
+            for row in model.rows
         ],
-        style_header=TABLE_HEADER,
-        style_cell={
-            "fontFamily": FONT,
-            "color": INK,
-            "textAlign": "left",
-            "overflow": "hidden",
-            "textOverflow": "ellipsis",
-            "maxWidth": 0,
-            "fontSize": "14px",
-            "padding": "8px 6px",
-        },
+        style_header=table_header(theme),
+        style_cell=table_cell(
+            theme, overflow="hidden", textOverflow="ellipsis", maxWidth=0, fontSize="14px"
+        ),
         style_cell_conditional=[
             {
-                "if": {"column_id": "date"},
-                "width": "100px",
-                "minWidth": "100px",
-                "maxWidth": "100px",
-            },
-            {
-                "if": {"column_id": "amount"},
-                "textAlign": "right",
-                "fontVariantNumeric": "tabular-nums",
-                "width": "130px",
-                "minWidth": "130px",
-                "maxWidth": "130px",
-            },
+                "if": {"column_id": c.id},
+                "textAlign": c.align,
+                **({"fontVariantNumeric": "tabular-nums"} if c.kind == "money" else {}),
+                **(
+                    {"width": _WIDTHS[c.id], "minWidth": _WIDTHS[c.id], "maxWidth": _WIDTHS[c.id]}
+                    if c.id in _WIDTHS
+                    else {}
+                ),
+            }
+            for c in model.columns
         ],
-        tooltip_data=[{"description": tx.description} for tx in txs],
+        tooltip_data=[{"description": row[1].display} for row in model.rows],
     )
 
 
@@ -63,8 +52,8 @@ class TopIncome(Widget):
     title = "Maiores receitas"
     size = "md"
 
-    def render(self, view: InsightsView) -> Component:
-        return _table(view.top_income) if view.top_income else empty_state()
+    def render(self, view: InsightsView, theme: Theme) -> Component:
+        return _table(view, "income", theme)
 
 
 @register
@@ -73,5 +62,5 @@ class TopExpenses(Widget):
     title = "Maiores despesas"
     size = "md"
 
-    def render(self, view: InsightsView) -> Component:
-        return _table(view.top_expenses) if view.top_expenses else empty_state()
+    def render(self, view: InsightsView, theme: Theme) -> Component:
+        return _table(view, "expense", theme)

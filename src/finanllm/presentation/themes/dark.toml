@@ -1,0 +1,17 @@
+# Dark theme: the validated dataviz palette (dark column).
+surface = "#191919"
+page = "#0b0b0b"
+ink_primary = "#efefef"
+ink_secondary = "#9c9c9c"
+grid = "#303030"
+axis = "#474747"
+border = "rgba(255,255,255,0.10)"
+good = "#53c556"
+critical = "#dc3c3d"
+warning = "#fbb315"
+other = "#6b6b6b"
+# Categorical slots in fixed order; never cycled, never extended.
+series = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+font_family = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+radius_px = 12
+space_px = 16

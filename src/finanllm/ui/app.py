@@ -1,4 +1,9 @@
-"""Dash app factory: header, filter bar, widget grid, one central callback."""
+"""Dash app factory: header, filter bar, widget grid, one central callback.
+
+The configured theme is injected as CSS custom properties (`theme_css`) on
+`<html data-theme="...">`; `assets/style.css` uses only `var(--role)`, and widgets receive
+the same `Theme` for Plotly/DataTable colors.
+"""
 
 import csv
 import io
@@ -12,6 +17,7 @@ from dash.development.base_component import Component
 
 from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
+from finanllm.presentation.tokens import Theme, load_theme, theme_css
 from finanllm.ui import filters as f
 from finanllm.ui.config import DashboardConfig
 from finanllm.ui.widgets import Widget, get_widgets
@@ -30,7 +36,7 @@ _FORMULA_CHARS = ("=", "+", "-", "@", "\t", "\r")
 
 
 def make_update_callback(
-    ctx: AppContext, widgets: Sequence[Widget]
+    ctx: AppContext, widgets: Sequence[Widget], theme: Theme
 ) -> Callable[..., list[Component]]:
     """The central callback: filters (+ interval tick) -> one rendered child per widget."""
 
@@ -43,7 +49,7 @@ def make_update_callback(
         _tick: int | None = None,
     ) -> list[Component]:
         view = ctx.insights.view(f.build_filter(start, end, categories, sources, text))
-        return [w.render(view) for w in widgets]
+        return [w.render(view, theme) for w in widgets]
 
     return update
 
@@ -83,6 +89,18 @@ def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
     return export
 
 
+def index_string(theme: Theme) -> str:
+    """Dash's default page with the theme's custom properties and `data-theme` on `<html>`."""
+    # Concatenation, not str.format: CSS braces would collide with format fields.
+    return (
+        '<!DOCTYPE html>\n<html data-theme="' + theme.name + '">\n<head>\n'
+        "{%metas%}\n<title>{%title%}</title>\n{%favicon%}\n"
+        "<style>\n" + theme_css(theme) + "</style>\n{%css%}\n</head>\n<body>\n"
+        "{%app_entry%}\n<footer>\n{%config%}\n{%scripts%}\n{%renderer%}\n</footer>\n"
+        "</body>\n</html>\n"
+    )
+
+
 def _card(widget: Widget) -> Component:
     return html.Section(
         [
@@ -94,7 +112,8 @@ def _card(widget: Widget) -> Component:
 
 
 def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
-    """Build the app. Widgets are instantiated from `config.widgets` (unknown id -> ValueError)."""
+    """Build the app. Unknown widget id or theme name -> ValueError."""
+    theme = load_theme(config.theme)
     widgets = get_widgets(config.widgets)
     streaming = ctx.settings.source in STREAM_SOURCES
     for w in widgets:
@@ -106,6 +125,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         title=config.title,
         update_title=None,
     )
+    app.index_string = index_string(theme)
 
     # Stream mode re-renders every widget on each tick; the transactions table keeps the
     # user's sort/page via persistence, but the full payload is still resent (known cost).
@@ -136,7 +156,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     if streaming:
         inputs.append(Input("refresh", "n_intervals"))
     app.callback([Output(f"widget-{w.id}", "children") for w in widgets], inputs)(
-        make_update_callback(ctx, widgets)
+        make_update_callback(ctx, widgets, theme)
     )
     app.callback(
         Output("export-download", "data"),

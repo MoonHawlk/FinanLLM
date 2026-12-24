@@ -3,9 +3,9 @@
 from dash import html
 from dash.development.base_component import Component
 
+from finanllm.presentation.presenters import recent_transactions
+from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
-from finanllm.ui.formatting import brl
-from finanllm.ui.theme import CRITICAL, GOOD
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -24,27 +24,26 @@ class LiveFeed(Widget):
     def bind(self, *, streaming: bool) -> None:
         self._streaming = streaming
 
-    def render(self, view: InsightsView) -> Component:
+    def render(self, view: InsightsView, theme: Theme) -> Component:
         if not self._streaming:
             return empty_state("O feed em tempo real aparece quando a fonte é um fluxo (stream).")
-        if not view.transactions:
+        table = recent_transactions(view, _LIMIT)
+        if table.is_empty:
             return empty_state()
-        # Stable sort over the reversed list: ties keep the most recently ingested first.
-        recent = sorted(reversed(view.transactions), key=lambda t: t.date, reverse=True)[:_LIMIT]
         return html.Ul(
             [
                 html.Li(
                     [
-                        html.Span(tx.date.strftime("%d/%m/%Y"), className="feed-date"),
-                        html.Span(tx.description, className="feed-desc"),
+                        html.Span(date.display, className="feed-date"),
+                        html.Span(description.display, className="feed-desc"),
                         html.Span(
-                            brl(tx.amount),
+                            amount.display,
                             className="feed-amount",
-                            style={"color": GOOD if tx.is_income else CRITICAL},
+                            style={"color": theme.color(amount.role or "ink_primary")},
                         ),
                     ]
                 )
-                for tx in recent
+                for date, description, amount in table.rows
             ],
             className="feed",
         )

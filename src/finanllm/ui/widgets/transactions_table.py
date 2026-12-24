@@ -5,9 +5,11 @@ from typing import Any
 from dash.dash_table.DataTable import DataTable
 from dash.development.base_component import Component
 
-from finanllm.domain import Category
+from finanllm.presentation.presenters import transactions_table
+from finanllm.presentation.tokens import Theme
+from finanllm.presentation.viewmodels import Cell, Column
 from finanllm.services import InsightsView
-from finanllm.ui.theme import CRITICAL, FONT, GOOD, GRID, INK, TABLE_HEADER
+from finanllm.ui.figures import table_cell, table_header
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -17,33 +19,37 @@ _MONEY: Any = {
 }
 
 
+def _raw(column: Column, cell: Cell) -> Any:
+    """Sortable raw values: ISO dates and float amounts (float only at the DataTable boundary)."""
+    if column.kind == "money":
+        return float(cell.value)  # type: ignore[arg-type]
+    if column.kind == "date":
+        return cell.value.isoformat()  # type: ignore[union-attr]
+    return cell.display
+
+
 @register
 class TransactionsTable(Widget):
     id = "transactions_table"
     title = "Transações"
     size = "full"
 
-    def render(self, view: InsightsView) -> Component:
-        if not view.transactions:
+    def render(self, view: InsightsView, theme: Theme) -> Component:
+        model = transactions_table(view)
+        if model.is_empty:
             return empty_state()
+        columns: Any = [
+            {"name": c.name, "id": c.id, "type": "numeric", "format": _MONEY}
+            if c.kind == "money"
+            else {"name": c.name, "id": c.id}
+            for c in model.columns
+        ]
         rows: Any = [
-            {
-                "date": tx.date.isoformat(),
-                "description": tx.description,
-                "category": (tx.category or Category.UNCATEGORIZED).value,
-                "source": tx.source,
-                "amount": float(tx.amount),  # float only at the DataTable boundary
-            }
-            for tx in sorted(view.transactions, key=lambda t: t.date, reverse=True)
+            {c.id: _raw(c, cell) for c, cell in zip(model.columns, row, strict=True)}
+            for row in model.rows
         ]
         return DataTable(
-            columns=[
-                {"name": "Data", "id": "date"},
-                {"name": "Descrição", "id": "description"},
-                {"name": "Categoria", "id": "category"},
-                {"name": "Fonte", "id": "source"},
-                {"name": "Valor", "id": "amount", "type": "numeric", "format": _MONEY},
-            ],
+            columns=columns,
             data=rows,
             page_size=15,
             sort_action="native",
@@ -52,14 +58,8 @@ class TransactionsTable(Widget):
             persistence=True,
             persistence_type="session",
             persisted_props=["sort_by", "page_current"],
-            style_header=TABLE_HEADER,
-            style_cell={
-                "fontFamily": FONT,
-                "color": INK,
-                "textAlign": "left",
-                "padding": "8px 6px",
-                "borderBottom": f"1px solid {GRID}",
-            },
+            style_header=table_header(theme),
+            style_cell=table_cell(theme, borderBottom=f"1px solid {theme.grid}"),
             style_cell_conditional=[
                 {
                     "if": {"column_id": "amount"},
@@ -67,8 +67,15 @@ class TransactionsTable(Widget):
                     "fontVariantNumeric": "tabular-nums",
                 }
             ],
+            # Sign roles from the color policy; the amount also shows its sign character.
             style_data_conditional=[
-                {"if": {"column_id": "amount", "filter_query": "{amount} < 0"}, "color": CRITICAL},
-                {"if": {"column_id": "amount", "filter_query": "{amount} > 0"}, "color": GOOD},
+                {
+                    "if": {"column_id": "amount", "filter_query": "{amount} < 0"},
+                    "color": theme.color("critical"),
+                },
+                {
+                    "if": {"column_id": "amount", "filter_query": "{amount} > 0"},
+                    "color": theme.color("good"),
+                },
             ],
         )

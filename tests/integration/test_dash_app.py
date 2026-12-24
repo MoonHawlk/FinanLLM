@@ -5,6 +5,7 @@ import pytest
 from finanllm.bootstrap import build_context, load_initial_data
 from finanllm.config import Settings
 from finanllm.domain import Category
+from finanllm.presentation.tokens import load_theme
 from finanllm.ui.app import create_dash_app, make_export_callback, make_update_callback
 from finanllm.ui.config import DashboardConfig
 from finanllm.ui.widgets import available_widgets, get_widgets
@@ -53,14 +54,14 @@ def test_interval_only_for_streams(ctx) -> None:
 
 def test_central_callback_returns_one_child_per_widget(ctx) -> None:
     widgets = get_widgets(available_widgets())
-    update = make_update_callback(ctx, widgets)
+    update = make_update_callback(ctx, widgets, load_theme("light"))
     children = update(None, None, [Category.MORADIA.value], None, "", 0)
     assert len(children) == len(widgets)
 
 
 def test_callback_with_no_matches_still_returns_children(ctx) -> None:
     widgets = get_widgets(available_widgets())
-    update = make_update_callback(ctx, widgets)
+    update = make_update_callback(ctx, widgets, load_theme("light"))
     assert len(update("2099-01", None, None, None, "", 0)) == len(widgets)
 
 
@@ -94,5 +95,25 @@ def test_stream_mode_adds_interval_to_central_callback(tmp_path) -> None:
 
 
 def test_unknown_category_values_are_ignored(ctx) -> None:
-    update = make_update_callback(ctx, get_widgets(["kpis"]))
+    update = make_update_callback(ctx, get_widgets(["kpis"]), load_theme("light"))
     assert len(update(None, None, ["not-a-category"], None, "", 0)) == 1
+
+
+def test_index_injects_theme_custom_properties(ctx) -> None:
+    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"]))
+    assert '<html data-theme="light">' in app.index_string
+    assert ':root[data-theme="light"]' in app.index_string
+    assert "--surface: #ffffff;" in app.index_string
+    for placeholder in ("{%app_entry%}", "{%config%}", "{%scripts%}", "{%renderer%}", "{%css%}"):
+        assert placeholder in app.index_string
+
+
+def test_configured_theme_drives_index_and_widgets(ctx) -> None:
+    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"], theme="dark"))
+    assert '<html data-theme="dark">' in app.index_string
+    assert "--surface: #191919;" in app.index_string
+
+
+def test_unknown_theme_fails_fast(ctx) -> None:
+    with pytest.raises(ValueError, match="light"):
+        create_dash_app(ctx, DashboardConfig(widgets=["kpis"], theme="neon"))

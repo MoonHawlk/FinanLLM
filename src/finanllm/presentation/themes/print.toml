@@ -1,0 +1,17 @@
+# Print theme (PDF): the light palette on opaque white planes with an opaque border.
+surface = "#ffffff"
+page = "#ffffff"
+ink_primary = "#191919"
+ink_secondary = "#666666"
+grid = "#e7e7e7"
+axis = "#c2c2c2"
+border = "#c2c2c2"
+good = "#006c10"
+critical = "#dc3c3d"
+warning = "#fbb315"
+other = "#9c9c9c"
+# Categorical slots in fixed order; never cycled, never extended.
+series = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+font_family = "Helvetica"
+radius_px = 12
+space_px = 16

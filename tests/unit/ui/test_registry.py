@@ -1,10 +1,8 @@
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from finanllm.ui.config import DashboardConfig, load_dashboard_config
-from finanllm.ui.formatting import brl, pct
 from finanllm.ui.widgets import available_widgets, get_widgets
 
 DEFAULT_ORDER = [
@@ -17,19 +15,6 @@ DEFAULT_ORDER = [
     "transactions_table",
     "live_feed",
 ]
-
-
-def test_brl_formats_brazilian_currency() -> None:
-    assert brl(Decimal("1234.56")) == "R$ 1.234,56"
-    assert brl(Decimal("-1234.56")) == "-R$ 1.234,56"
-    assert brl(0.5) == "R$ 0,50"
-    assert brl(Decimal("1234567.891")) == "R$ 1.234.567,89"
-
-
-def test_pct_handles_none() -> None:
-    assert pct(None) == "—"
-    assert pct(12.34) == "+12,3%"
-    assert pct(-5.0) == "-5,0%"
 
 
 def test_get_widgets_unknown_id_lists_available() -> None:
@@ -51,6 +36,7 @@ def test_missing_config_file_gives_defaults(tmp_path: Path) -> None:
     assert cfg == DashboardConfig(widgets=DEFAULT_ORDER)
     assert cfg.title == "FinanLLM"
     assert cfg.refresh_ms == 5000
+    assert cfg.theme == "light"
 
 
 def test_repo_dashboard_toml_lists_default_order() -> None:
@@ -63,6 +49,17 @@ def test_config_file_overrides(tmp_path: Path) -> None:
     path = tmp_path / "d.toml"
     path.write_text('title = "X"\nrefresh_ms = 1000\nwidgets = ["kpis"]\n', encoding="utf-8")
     assert load_dashboard_config(path) == DashboardConfig("X", ["kpis"], 1000)
+
+
+def test_config_file_selects_theme(tmp_path: Path) -> None:
+    path = tmp_path / "d.toml"
+    path.write_text('theme = "dark"\n', encoding="utf-8")
+    assert load_dashboard_config(path).theme == "dark"
+
+
+def test_repo_dashboard_toml_uses_light_theme() -> None:
+    path = Path(__file__).resolve().parents[3] / "dashboard.toml"
+    assert load_dashboard_config(path).theme == "light"
 
 
 def test_register_rejects_duplicate_ids() -> None:
