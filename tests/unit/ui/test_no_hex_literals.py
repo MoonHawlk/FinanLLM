@@ -1,6 +1,6 @@
 """Theme TOMLs are the only home for colors; renderers resolve roles through a Theme.
 
-Scans renderer sources for color literals: hex, `rgb(`/`rgba(` and common CSS named colors.
+Scans the whole package (theme TOMLs aside) for color literals: hex, `rgb(`/`rgba(` and common CSS named colors.
 Python files are checked in string literals only (so prose in comments can say "green");
 CSS files are checked with comments stripped.
 """
@@ -13,7 +13,11 @@ from pathlib import Path
 import pytest
 
 PACKAGE = Path(__file__).resolve().parents[3] / "src" / "finanllm"
-RENDERERS = [PACKAGE / "ui", PACKAGE / "reports"]  # reports joins in Task 14c
+RENDERERS = [PACKAGE]
+THEMES = PACKAGE / "presentation" / "themes"
+# The token validator names the accepted formats in its error message.
+ALLOWED = {PACKAGE / "presentation" / "tokens.py"}
+STYLESHEET = PACKAGE / "ui" / "assets" / "style.css"
 HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 COLOR_LITERALS = [
     HEX,
@@ -29,7 +33,7 @@ def _renderer_files() -> list[Path]:
         for root in RENDERERS
         if root.is_dir()
         for path in root.rglob("*")
-        if path.suffix in {".py", ".css"}
+        if path.suffix in {".py", ".css"} and THEMES not in path.parents and path not in ALLOWED
     )
 
 
@@ -51,10 +55,12 @@ def _offenders(path: Path) -> list[str]:
     ]
 
 
-def test_scan_covers_the_ui() -> None:
+def test_scan_covers_the_whole_package() -> None:
     files = _renderer_files()
     assert any(f.suffix == ".css" for f in files)
     assert any(f.name == "app.py" for f in files)
+    for layer in ("presentation", "reports", "api", "mcp", "services"):
+        assert any(PACKAGE / layer in f.parents for f in files), layer
 
 
 def test_no_color_literals_in_renderers() -> None:
@@ -86,3 +92,22 @@ def test_scanner_ignores_prose_in_comments(tmp_path: Path) -> None:
     css.write_text("/* white plane */\n.x { color: var(--ink-primary); }\n", encoding="utf-8")
     assert not [t for _, t in _checked_text(py) if any(p.search(t) for p in COLOR_LITERALS)]
     assert not [t for _, t in _checked_text(css) if any(p.search(t) for p in COLOR_LITERALS)]
+
+
+def _theme_roles() -> set[str]:
+    from finanllm.presentation.tokens import load_theme, theme_css
+
+    return set(re.findall(r"--([a-z0-9-]+):", theme_css(load_theme("light"))))
+
+
+def test_css_vars_are_theme_roles() -> None:
+    css = STYLESHEET.read_text(encoding="utf-8")
+    used = set(re.findall(r"var\(--([A-Za-z0-9-]+)\)", css))
+    dash_defined = set(re.findall(r"--(Dash-[A-Za-z0-9-]+)\s*:", css))
+    unknown = sorted(name for name in used if name not in _theme_roles() | dash_defined)
+    assert used and unknown == []
+
+
+def test_css_var_check_catches_a_typo() -> None:
+    assert "ink-primry" not in _theme_roles()
+    assert "ink-primary" in _theme_roles()
