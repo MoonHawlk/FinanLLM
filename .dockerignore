@@ -4,6 +4,8 @@
 .superpowers
 .cache
 .env
+.env.*
+!.env.example
 .pytest_cache
 .mypy_cache
 .ruff_cache
@@ -11,6 +13,11 @@
 reports/
 *.pdf
 tests
+# private bank statements never enter the build context; only data/sample is copied
+extratos/
+**/*.ofx
+data/*
+!data/sample
 # docs/ stays out except the manual, which the wheel ships as package data (GET /manual).
 docs/*
 !docs/manual
