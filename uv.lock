@@ -751,21 +751,31 @@ name = "finanllm"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "dash" },
-    { name = "fastapi" },
     { name = "httpx" },
-    { name = "mcp" },
-    { name = "ofxparse" },
-    { name = "plotly" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "typer" },
-    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
+all = [
+    { name = "anthropic" },
+    { name = "confluent-kafka" },
+    { name = "dash" },
+    { name = "databricks-sql-connector" },
+    { name = "fastapi" },
+    { name = "fpdf2" },
+    { name = "mcp" },
+    { name = "ofxparse" },
+    { name = "plotly" },
+    { name = "uvicorn" },
+]
 anthropic = [
     { name = "anthropic" },
+]
+api = [
+    { name = "fastapi" },
+    { name = "uvicorn" },
 ]
 databricks = [
     { name = "databricks-sql-connector" },
@@ -773,8 +783,18 @@ databricks = [
 kafka = [
     { name = "confluent-kafka" },
 ]
+mcp = [
+    { name = "mcp" },
+]
+ofx = [
+    { name = "ofxparse" },
+]
 pdf = [
     { name = "fpdf2" },
+]
+ui = [
+    { name = "dash" },
+    { name = "plotly" },
 ]
 
 [package.dev-dependencies]
@@ -792,20 +812,21 @@ dev = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.40" },
     { name = "confluent-kafka", marker = "extra == 'kafka'", specifier = ">=2.4" },
-    { name = "dash", specifier = ">=2.17" },
+    { name = "dash", marker = "extra == 'ui'", specifier = ">=2.17" },
     { name = "databricks-sql-connector", marker = "extra == 'databricks'", specifier = ">=3.0" },
-    { name = "fastapi", specifier = ">=0.111" },
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.111" },
+    { name = "finanllm", extras = ["ofx", "api", "ui", "mcp", "pdf", "databricks", "kafka", "anthropic"], marker = "extra == 'all'" },
     { name = "fpdf2", marker = "extra == 'pdf'", specifier = ">=2.7" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "mcp", specifier = ">=2.4" },
-    { name = "ofxparse", specifier = ">=0.21" },
-    { name = "plotly", specifier = ">=5.22" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4" },
+    { name = "ofxparse", marker = "extra == 'ofx'", specifier = ">=0.21" },
+    { name = "plotly", marker = "extra == 'ui'", specifier = ">=5.22" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pydantic-settings", specifier = ">=2.2" },
     { name = "typer", specifier = ">=0.12" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30" },
 ]
-provides-extras = ["databricks", "kafka", "anthropic", "pdf"]
+provides-extras = ["ofx", "api", "ui", "mcp", "pdf", "databricks", "kafka", "anthropic", "all"]
 
 [package.metadata.requires-dev]
 dev = [

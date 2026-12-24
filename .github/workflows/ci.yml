@@ -19,3 +19,14 @@ jobs:
       - run: uv run mypy
       - run: uv run lint-imports
       - run: uv run pytest
+  core-only:
+    # The lean install (no extras, no dev group) must run the offline CLI paths.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync --no-dev --frozen
+      - run: uv run finanllm --help
+      - run: uv run finanllm classify "Pix - Recebido"
+      - run: uv run finanllm eval --provider fake --out "$RUNNER_TEMP/eval"

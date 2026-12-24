@@ -275,8 +275,8 @@ def test_dashboard_wildcard_host_warns_about_missing_auth(monkeypatch: pytest.Mo
     assert calls[0]["host"] == "0.0.0.0"
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::"])
-def test_dashboard_debug_on_wildcard_host_is_refused(
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.5", "example.com", "127.0.0.1.evil"])
+def test_dashboard_debug_on_non_loopback_host_is_refused(
     host: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _patch_dash_run(monkeypatch)
@@ -284,6 +284,28 @@ def test_dashboard_debug_on_wildcard_host_is_refused(
     assert result.exit_code == 2
     assert "use --host 127.0.0.1" in result.output
     assert calls == []
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "localhost"])
+def test_dashboard_debug_on_loopback_host_is_allowed(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", host, "--debug"])
+    assert result.exit_code == 0, result.output
+    assert calls[0]["debug"] is True
+
+
+def test_ingest_distinguishes_empty_source_from_nothing_to_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from finanllm import bootstrap
+
+    monkeypatch.setattr(bootstrap, "load_initial_data", lambda ctx: None)
+    result = runner.invoke(app, ["ingest"])
+    assert result.exit_code == 0, result.output
+    assert "Nothing to load for this source" in result.output
+    assert "returned no transactions" not in result.output
 
 
 def test_mcp_runs_stdio_with_settings(monkeypatch: pytest.MonkeyPatch) -> None:

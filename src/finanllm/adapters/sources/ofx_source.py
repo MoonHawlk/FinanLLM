@@ -2,11 +2,18 @@
 
 from collections.abc import Iterator
 from pathlib import Path
-
-import ofxparse
+from typing import Any
 
 from finanllm.domain import Transaction
-from finanllm.errors import SourceError
+from finanllm.errors import MissingExtraError, SourceError
+
+
+def _load_ofxparse() -> Any:
+    try:
+        import ofxparse
+    except ImportError as exc:
+        raise MissingExtraError("ofx", "OFX source") from exc
+    return ofxparse
 
 
 class OfxSource:
@@ -14,6 +21,7 @@ class OfxSource:
         self.path = path
         self.encoding = encoding
         self.name = name
+        self._ofxparse = _load_ofxparse()
 
     def _files(self) -> list[Path]:
         if self.path.is_dir():
@@ -26,7 +34,7 @@ class OfxSource:
         for file in self._files():
             try:
                 with file.open(encoding=self.encoding) as handle:
-                    ofx = ofxparse.OfxParser.parse(handle)
+                    ofx = self._ofxparse.OfxParser.parse(handle)
                 for account in ofx.accounts:
                     for item in account.statement.transactions:
                         yield Transaction(

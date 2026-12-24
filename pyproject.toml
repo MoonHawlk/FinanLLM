@@ -9,19 +9,18 @@ dependencies = [
     "pydantic-settings>=2.2",
     "typer>=0.12",
     "httpx>=0.27",
-    "ofxparse>=0.21",
-    "fastapi>=0.111",
-    "uvicorn>=0.30",
-    "mcp>=2.4",
-    "dash>=2.17",
-    "plotly>=5.22",
 ]
 
 [project.optional-dependencies]
+ofx = ["ofxparse>=0.21"]
+api = ["fastapi>=0.111", "uvicorn>=0.30"]
+ui = ["dash>=2.17", "plotly>=5.22"]
+mcp = ["mcp>=2.4"]
+pdf = ["fpdf2>=2.7"]
 databricks = ["databricks-sql-connector>=3.0"]
 kafka = ["confluent-kafka>=2.4"]
 anthropic = ["anthropic>=0.40"]
-pdf = ["fpdf2>=2.7"]
+all = ["finanllm[ofx,api,ui,mcp,pdf,databricks,kafka,anthropic]"]
 
 [project.scripts]
 finanllm = "finanllm.cli:app"

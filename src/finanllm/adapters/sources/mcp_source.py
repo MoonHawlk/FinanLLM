@@ -5,16 +5,22 @@ import json
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from mcp import Client, StdioServerParameters
-
 from finanllm.adapters.sources._mapping import CsvColumns, row_to_transaction
 from finanllm.domain import Transaction
-from finanllm.errors import SourceError
+from finanllm.errors import MissingExtraError, SourceError
 
 __all__ = ["McpSource"]
 
 _TIMEOUT_SECONDS = 30.0
 _LIST_KEYS = ("transactions", "result")
+
+
+def _load_mcp() -> Any:
+    try:
+        import mcp
+    except ImportError as exc:
+        raise MissingExtraError("mcp", "MCP source") from exc
+    return mcp
 
 
 def _rows_from_value(value: Any) -> list[Any]:
@@ -59,6 +65,7 @@ class McpSource:
     ) -> None:
         if (command is None) == (url is None):
             raise SourceError("McpSource needs exactly one of `command` (stdio) or `url` (HTTP)")
+        self._mcp = _load_mcp()
         self.tool = tool
         self.tool_args = tool_args or {}
         self.command = command
@@ -69,14 +76,14 @@ class McpSource:
         self.skipped = 0
 
     async def _fetch(self) -> list[Any]:
-        target: StdioServerParameters | str
+        target: Any
         if self.command is not None:
-            target = StdioServerParameters(command=self.command, args=self.args)
+            target = self._mcp.StdioServerParameters(command=self.command, args=self.args)
         else:
             assert self.url is not None
             target = self.url
         async with asyncio.timeout(_TIMEOUT_SECONDS):
-            async with Client(target) as client:
+            async with self._mcp.Client(target) as client:
                 result = await client.call_tool(self.tool, self.tool_args)
         return _extract_rows(result)
 

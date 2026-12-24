@@ -1,0 +1,48 @@
+# Local stack. Ports are published on the loopback interface only: the containers bind
+# 0.0.0.0 internally, but nothing is reachable from the network (the API and dashboard
+# have no authentication beyond the optional FINANLLM_API_KEY).
+#
+#   docker compose up --build                 # api + dashboard, offline FakeLLM
+#   docker compose --profile llm up --build   # + a local, open-source model server
+#
+# To classify with a local open-weight model instead of the FakeLLM, pull a model once
+#   docker compose --profile llm exec ollama ollama pull llama3.1
+# and start the stack with these overrides (shell or .env file next to this file):
+#   FINANLLM_LLM_PROVIDER=ollama
+#   FINANLLM_OLLAMA_HOST=http://ollama:11434
+#   FINANLLM_LLM_MODEL=llama3.1
+# Remote providers stay off unless FINANLLM_ALLOW_REMOTE_LLM=true is set explicitly.
+
+services:
+  api:
+    build:
+      context: .
+      target: api
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      FINANLLM_LLM_PROVIDER: ${FINANLLM_LLM_PROVIDER:-fake}
+      FINANLLM_OLLAMA_HOST: ${FINANLLM_OLLAMA_HOST:-http://ollama:11434}
+      FINANLLM_LLM_MODEL: ${FINANLLM_LLM_MODEL:-}
+      FINANLLM_API_KEY: ${FINANLLM_API_KEY:-}
+
+  dashboard:
+    build:
+      context: .
+      target: dashboard
+    ports:
+      - "127.0.0.1:8050:8050"
+    environment:
+      FINANLLM_LLM_PROVIDER: ${FINANLLM_LLM_PROVIDER:-fake}
+      FINANLLM_OLLAMA_HOST: ${FINANLLM_OLLAMA_HOST:-http://ollama:11434}
+      FINANLLM_LLM_MODEL: ${FINANLLM_LLM_MODEL:-}
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    volumes:
+      - ollama-models:/root/.ollama
+    # No `ports:` on purpose: only the other services reach it, over the compose network.
+
+volumes:
+  ollama-models:

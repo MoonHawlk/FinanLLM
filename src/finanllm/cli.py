@@ -8,6 +8,8 @@ printed as one line with exit code 1, never as a traceback.
 
 import datetime
 import functools
+import importlib
+import ipaddress
 import re
 from collections.abc import Callable
 from enum import StrEnum
@@ -72,6 +74,24 @@ def _guarded[**P, R](func: Callable[P, R]) -> Callable[P, R]:
 def _settings(**overrides: Any) -> Settings:
     """Environment settings, with the options the user actually passed taking precedence."""
     return Settings(**{k: v for k, v in overrides.items() if v is not None})
+
+
+def _require(extra: str, feature: str, *modules: str) -> None:
+    """Fail with the install hint before any heavy work when an extra's libraries are absent."""
+    for module in modules:
+        try:
+            importlib.import_module(module)
+        except ImportError as exc:
+            raise MissingExtraError(extra, feature) from exc
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # any other hostname may resolve to a routable address
+        return False
 
 
 def _warn_if_exposed(host: str, advice: str) -> None:
@@ -159,7 +179,10 @@ def ingest(
 
     ctx = build_context(effective)
     report = load_initial_data(ctx)
-    if report is None or report.read == 0:
+    if report is None:
+        typer.echo("Nothing to load for this source: it is not a batch source.")
+        return
+    if report.read == 0:
         typer.echo("Nothing loaded: the source returned no transactions.")
         return
     _echo_ingest(report)
@@ -231,13 +254,14 @@ def dashboard(
     debug: Annotated[bool, typer.Option("--debug", help="Dash debug mode (dev only).")] = False,
 ) -> None:
     """Serve the multi-page Dash dashboard."""
+    _require("ui", "Dashboard", "dash", "plotly")
     from finanllm.bootstrap import start_stream
     from finanllm.ui.app import create_dash_app
     from finanllm.ui.config import load_dashboard_config
 
     settings = _settings()
     bind = host or settings.api_host
-    if debug and bind in _WILDCARD_HOSTS:
+    if debug and not _is_loopback(bind):
         typer.echo(
             "Error: debug mode exposes the Werkzeug debugger; use --host 127.0.0.1", err=True
         )
@@ -263,6 +287,7 @@ def api(
     port: Annotated[int, typer.Option(help="Port.")] = 8000,
 ) -> None:
     """Serve the REST API (uvicorn)."""
+    _require("api", "REST API", "fastapi", "uvicorn")
     import uvicorn
 
     from finanllm.api.app import create_api
@@ -284,6 +309,7 @@ def api(
 @_guarded
 def mcp() -> None:
     """Serve the MCP tools over stdio (for local agent clients)."""
+    _require("mcp", "MCP server", "mcp")
     from finanllm.mcp.server import run_stdio
 
     run_stdio(_settings())
