@@ -47,8 +47,6 @@ packages = ["src/finanllm"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-# legacy POC files, removed in Task 16
-extend-exclude = ["classificador_llm.py", "dashboard.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

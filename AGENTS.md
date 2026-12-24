@@ -13,6 +13,7 @@ Package `src/finanllm`:
 - `adapters` — concrete I/O (CSV/OFX, Databricks, Kafka, Ollama, Anthropic, fake).
 - `presentation` — policies: design-token themes (`themes/*.toml`), color/format rules and
   renderer-neutral view models built from `InsightsView`. No Dash, Plotly or PDF library.
+- `reports` — PDF renderer over view models (`pdf` extra).
 - `api`, `ui`, `mcp`, `cli` — delivery layers. Never import `finanllm.adapters`.
   `ui` renders presentation view models with a `Theme`; no hex color literals outside the
   theme TOMLs (enforced by a test), and `assets/style.css` uses only `var(--role)`.
@@ -36,15 +37,17 @@ uv run lint-imports
 ## Rules
 
 - No pandas in the core package. `float` only at serialization/visual edges.
-- Optional extras: `databricks`, `kafka`, `anthropic`. A missing extra raises
+- Core deps: pydantic, pydantic-settings, typer, httpx. Optional extras: `ofx`, `api`, `ui`,
+  `mcp`, `pdf`, `databricks`, `kafka`, `anthropic`, `all`. A missing extra raises
   `MissingExtraError` with the `pip install "finanllm[<extra>]"` hint.
 - Tests never touch the network, a real LLM, Databricks or Kafka. Use the fake provider.
 - Write tests first (red, then green).
 
 ## Documentation standard
 
-Follow `docs/manual/00-style-guide.md` (assertive, aviation-manual style: imperative
-steps, one action per step, explicit warnings and cautions).
+The single interactive manual is `docs/manual/index.html` (no separate Markdown docs).
+Write in assertive aviation-manual style: imperative steps, one action per step, explicit
+warnings and cautions. Keep `README.md` and `SECURITY.md` as the only Markdown entry points.
 
 ## Definition of done
 
