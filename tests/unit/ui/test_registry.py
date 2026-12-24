@@ -138,6 +138,10 @@ def test_unknown_widget_in_a_page_lists_available(tmp_path: Path) -> None:
             "Duplicate page id",
         ),
         ('[[pages]]\nid="a"\ntitle="A"\npath="x"\nwidgets=[]\n', "must start with"),
+        ('[[pages]]\nid="a"\ntitle="A"\npath="/a/"\nwidgets=[]\n', "trailing slash"),
+        ('[[pages]]\nid="a"\ntitle="A"\npath="/"\nwidgets=["kpis", "kpis"]\n', "twice"),
+        ('refresh_ms = 0\n[[pages]]\nid="a"\ntitle="A"\npath="/"\nwidgets=[]\n', "500"),
+        ('refresh_ms = 499\n[[pages]]\nid="a"\ntitle="A"\npath="/"\nwidgets=[]\n', "500"),
     ],
 )
 def test_invalid_pages_fail_fast(tmp_path: Path, body: str, message: str) -> None:
@@ -165,3 +169,21 @@ def test_bad_size_override_fails_fast(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="size override"):
         load_dashboard_config(path)
+
+
+def test_refresh_ms_at_the_minimum_loads(tmp_path: Path) -> None:
+    path = tmp_path / "d.toml"
+    path.write_text(
+        'refresh_ms = 500\n[[pages]]\nid="a"\ntitle="A"\npath="/"\nwidgets=[]\n',
+        encoding="utf-8",
+    )
+    assert load_dashboard_config(path).refresh_ms == 500
+
+
+def test_root_path_is_valid_and_normalized_paths_round_trip() -> None:
+    from finanllm.ui.config import normalize_path
+
+    assert normalize_path("/") == "/"
+    assert normalize_path("/a/") == "/a"
+    assert normalize_path(None) == "/"
+    assert normalize_path("") == "/"

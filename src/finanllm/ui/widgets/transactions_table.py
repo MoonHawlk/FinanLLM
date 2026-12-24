@@ -14,6 +14,8 @@ from finanllm.ui.figures import column_styles, sign_styles, table_cell, table_he
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
+# Sortable tables show ISO dates (see the format policy); the header says so.
+_DATE_HEADER = "Data (AAAA-MM-DD)"
 # Numeric money column keeps native sort; this d3 locale mirrors `policies.brl` (R$ 1.234,56).
 _MONEY: Any = {
     "locale": {"minus": "-", "symbol": ["R$ ", ""], "decimal": ",", "group": ".", "grouping": [3]},
@@ -43,7 +45,7 @@ class TransactionsTable(Widget):
         columns: Any = [
             {"name": c.name, "id": c.id, "type": "numeric", "format": _MONEY}
             if c.kind == "money"
-            else {"name": c.name, "id": c.id}
+            else {"name": _DATE_HEADER if c.kind == "date" else c.name, "id": c.id}
             for c in model.columns
         ]
         rows: Any = [
@@ -56,7 +58,7 @@ class TransactionsTable(Widget):
             page_size=15,
             sort_action="native",
             id="transactions-datatable",
-            # Keep the user's sort/page across stream ticks (the table is re-rendered each tick).
+            # Keep the user's sort/page across re-renders (navigation, filter or theme change).
             persistence=True,
             persistence_type="session",
             persisted_props=["sort_by", "page_current"],

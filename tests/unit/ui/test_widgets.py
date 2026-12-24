@@ -311,3 +311,11 @@ def test_classifier_demo_warns_when_redaction_is_off(populated) -> None:  # type
     assert copy.CLASSIFIER_PRIVACY_NOTE not in text
     w.bind(streaming=False, redact_pii=True)
     assert copy.CLASSIFIER_PRIVACY_NOTE in _text(w.render(populated, LIGHT))
+
+
+def test_transactions_table_date_column_names_its_iso_format(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["transactions_table"])
+    table = w.render(populated, LIGHT)
+    names = {c["id"]: c["name"] for c in table.columns}
+    assert names["date"] == "Data (AAAA-MM-DD)"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", table.data[0]["date"])

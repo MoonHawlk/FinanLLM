@@ -26,7 +26,7 @@ from finanllm.presentation import copy
 from finanllm.presentation.tokens import Theme, available_themes, load_theme, theme_css
 from finanllm.reports import build_report_pdf
 from finanllm.ui import filters as f
-from finanllm.ui.config import DashboardConfig, validate_pages
+from finanllm.ui.config import DashboardConfig, normalize_path, validate_pages
 from finanllm.ui.pages import (
     Page,
     build_pages,
@@ -34,7 +34,6 @@ from finanllm.ui.pages import (
     find_page,
     has_live_widget,
     nav_links,
-    normalize_path,
     not_found,
 )
 from finanllm.ui.widgets.classifier_demo import (

@@ -76,7 +76,7 @@ def filter_bar(options: InsightsView) -> Component:
                     id=TEXT,
                     type="text",
                     debounce=True,
-                    placeholder="Ex.: mercado",
+                    placeholder="Ex.: boleto",
                     className="text-input",
                     **_PERSIST,
                 ),
