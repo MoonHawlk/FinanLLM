@@ -8,8 +8,10 @@ from finanllm.presentation.policies import (
     CATEGORY_SLOTS,
     EXPENSE_ROLE,
     INCOME_ROLE,
+    MISSING,
     OTHER_LABEL,
     OTHER_ROLE,
+    SIGN_ROLES,
     amount_role,
     brl,
     fmt_count,
@@ -38,7 +40,7 @@ def test_brl_formats_brazilian_currency() -> None:
 
 
 def test_pct_handles_none() -> None:
-    assert pct(None) == "—"
+    assert pct(None) == MISSING == "—"
     assert pct(12.34) == "+12,3%"
     assert pct(-5.0) == "-5,0%"
 
@@ -85,3 +87,9 @@ def test_amount_role_by_sign() -> None:
     assert amount_role(Decimal("10")) == "good"
     assert amount_role(Decimal("-10")) == "critical"
     assert amount_role(Decimal("0")) == "ink_primary"
+
+
+def test_sign_roles_are_data_used_by_amount_role() -> None:
+    assert SIGN_ROLES == {1: "good", -1: "critical", 0: "ink_primary"}
+    for sign, role in SIGN_ROLES.items():
+        assert amount_role(Decimal(sign * 7)) == role

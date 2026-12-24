@@ -3,6 +3,8 @@
 from dash import html
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
+from finanllm.presentation.policies import DOWN_GLYPH, UP_GLYPH
 from finanllm.presentation.presenters import kpi_tiles
 from finanllm.presentation.tokens import Theme
 from finanllm.presentation.viewmodels import KpiTile
@@ -12,10 +14,12 @@ from finanllm.ui.widgets.registry import register
 
 
 def _tile(tile: KpiTile, theme: Theme) -> Component:
-    # The delta text carries an arrow glyph, so color is never the only signal.
+    # The renderer adds the direction glyph, so color is never the only signal.
     delta = (
         html.Div(
-            tile.delta.text, className="tile-delta", style={"color": theme.color(tile.delta.role)}
+            f"{UP_GLYPH if tile.delta.up else DOWN_GLYPH} {tile.delta.text}",
+            className="tile-delta",
+            style={"color": theme.color(tile.delta.role)},
         )
         if tile.delta is not None
         else html.Div("\u00a0", className="tile-delta")
@@ -33,7 +37,7 @@ def _tile(tile: KpiTile, theme: Theme) -> Component:
 @register
 class Kpis(Widget):
     id = "kpis"
-    title = "Indicadores"
+    title = TITLES["kpis"]
     size = "full"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:

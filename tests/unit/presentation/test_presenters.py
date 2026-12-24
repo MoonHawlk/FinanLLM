@@ -6,7 +6,15 @@ import pytest
 
 from finanllm.domain import Category, Transaction, TransactionFilter
 from finanllm.presentation import presenters as p
-from finanllm.presentation.policies import EXPENSE_ROLE, INCOME_ROLE, OTHER_LABEL, OTHER_ROLE
+from finanllm.presentation.copy import TITLES
+from finanllm.presentation.policies import (
+    EXPENSE_ROLE,
+    INCOME_ROLE,
+    MISSING,
+    OTHER_LABEL,
+    OTHER_ROLE,
+    amount_role,
+)
 from finanllm.presentation.viewmodels import (
     BarList,
     KpiTile,
@@ -100,9 +108,12 @@ def test_kpi_deltas_follow_direction_and_polarity() -> None:
         by_id["expenses"].delta,
         by_id["balance"].delta,
     )
-    assert income and income.up and income.role == "good" and income.text.startswith("▲")
-    assert expenses and expenses.up and expenses.role == "critical" and "▲" in expenses.text
-    assert balance and balance.role == "good" and "+R$" in balance.text
+    assert income and income.up and income.role == "good" and income.text.startswith("+")
+    assert expenses and expenses.up and expenses.role == "critical"
+    assert balance and balance.role == "good" and balance.text.startswith("+R$")
+    # Glyphs are a renderer concern: view-model text stays Latin-1 friendly.
+    for delta in (income, expenses, balance):
+        assert "▲" not in delta.text and "▼" not in delta.text
     assert income.text.endswith("vs. mês anterior")
 
 
@@ -113,7 +124,8 @@ def test_kpi_expense_drop_is_good() -> None:
         _tx(2, "10", "c", Category.RECEITAS),
     ]
     expenses = {t.id: t for t in p.kpi_tiles(_view(txs))}["expenses"].delta
-    assert expenses and not expenses.up and expenses.role == "good" and "▼" in expenses.text
+    assert expenses and not expenses.up and expenses.role == "good"
+    assert expenses.text.startswith("-")
 
 
 def test_kpi_savings_rate_and_missing_previous_month() -> None:
@@ -121,7 +133,7 @@ def test_kpi_savings_rate_and_missing_previous_month() -> None:
     assert by_id["savings_rate"].display == "100,0%"
     assert by_id["income"].delta is None
     only_expense = {t.id: t for t in p.kpi_tiles(_view([_tx(1, "-5", "a", Category.MORADIA)]))}
-    assert only_expense["savings_rate"].display == "—"
+    assert only_expense["savings_rate"].display == MISSING
 
 
 def test_kpi_tiles_empty_view_is_empty(empty: InsightsView) -> None:
@@ -142,6 +154,7 @@ def test_monthly_chart_series_roles_and_values(populated: InsightsView) -> None:
     ]
     assert chart.series[0].values == (Decimal("3500.00"), Decimal("4000.00"))
     assert chart.series[1].values == (Decimal("1234.56"), Decimal("280.00"))
+    assert chart.series[1].displays == ("R$ 1.234,56", "R$ 280,00")
     assert not chart.stacked and not chart.is_empty
 
 
@@ -256,3 +269,33 @@ def test_view_models_hold_role_names_never_hex(populated: InsightsView) -> None:
     assert not [x for x in leaves if isinstance(x, str) and x.startswith("#")]
     money = [leaf for leaf in leaves if isinstance(leaf, Decimal)]
     assert money  # money stays Decimal inside view models
+
+
+def test_every_money_cell_carries_its_sign_role(populated: InsightsView) -> None:
+    tables = [
+        p.top_table(populated, "income"),
+        p.top_table(populated, "expense"),
+        p.transactions_table(populated),
+        p.recent_transactions(populated),
+    ]
+    for table in tables:
+        money = [i for i, c in enumerate(table.columns) if c.kind == "money"]
+        assert money
+        for row in table.rows:
+            for i in money:
+                assert row[i].role == amount_role(row[i].value)  # type: ignore[arg-type]
+
+
+def test_titles_cover_every_dashboard_section() -> None:
+    assert TITLES["kpis"] == "Indicadores"
+    assert TITLES["monthly_trend"] == "Receitas e despesas por mês"
+    assert set(TITLES) >= {
+        "kpis",
+        "monthly_trend",
+        "expenses_by_category",
+        "category_mix",
+        "top_income",
+        "top_expenses",
+        "transactions_table",
+        "live_feed",
+    }

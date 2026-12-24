@@ -5,14 +5,16 @@ from typing import Any
 from dash.dash_table.DataTable import DataTable
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import transactions_table
 from finanllm.presentation.tokens import Theme
 from finanllm.presentation.viewmodels import Cell, Column
 from finanllm.services import InsightsView
-from finanllm.ui.figures import table_cell, table_header
+from finanllm.ui.figures import column_styles, sign_styles, table_cell, table_header
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
+# Numeric money column keeps native sort; this d3 locale mirrors `policies.brl` (R$ 1.234,56).
 _MONEY: Any = {
     "locale": {"minus": "-", "symbol": ["R$ ", ""], "decimal": ",", "group": ".", "grouping": [3]},
     "specifier": "$,.2f",
@@ -31,7 +33,7 @@ def _raw(column: Column, cell: Cell) -> Any:
 @register
 class TransactionsTable(Widget):
     id = "transactions_table"
-    title = "Transações"
+    title = TITLES["transactions_table"]
     size = "full"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:
@@ -60,22 +62,8 @@ class TransactionsTable(Widget):
             persisted_props=["sort_by", "page_current"],
             style_header=table_header(theme),
             style_cell=table_cell(theme, borderBottom=f"1px solid {theme.grid}"),
-            style_cell_conditional=[
-                {
-                    "if": {"column_id": "amount"},
-                    "textAlign": "right",
-                    "fontVariantNumeric": "tabular-nums",
-                }
-            ],
-            # Sign roles from the color policy; the amount also shows its sign character.
-            style_data_conditional=[
-                {
-                    "if": {"column_id": "amount", "filter_query": "{amount} < 0"},
-                    "color": theme.color("critical"),
-                },
-                {
-                    "if": {"column_id": "amount", "filter_query": "{amount} > 0"},
-                    "color": theme.color("good"),
-                },
-            ],
+            style_cell_conditional=column_styles(model.columns),
+            # Native sort reorders rows client-side, so the per-cell roles are expressed as
+            # sign queries built from the same `SIGN_ROLES` policy (the amount also shows a sign).
+            style_data_conditional=sign_styles(model.columns, theme),
         )

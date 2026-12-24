@@ -4,10 +4,17 @@ import plotly.graph_objects as go
 from dash import dcc
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import category_bars
 from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
-from finanllm.ui.figures import GRAPH_CONFIG, base_layout, value_axis
+from finanllm.ui.figures import (
+    GRAPH_CONFIG,
+    HOVER_SINGLE,
+    bar_customdata,
+    base_layout,
+    value_axis,
+)
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -15,7 +22,7 @@ from finanllm.ui.widgets.registry import register
 @register
 class ExpensesByCategory(Widget):
     id = "expenses_by_category"
-    title = "Despesas por categoria"
+    title = TITLES["expenses_by_category"]
     size = "md"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:
@@ -31,7 +38,8 @@ class ExpensesByCategory(Widget):
                 text=[b.display for b in bars.bars],
                 textposition="outside",
                 cliponaxis=False,
-                hovertemplate="%{y}<br>R$ %{x:,.2f}<extra></extra>",
+                customdata=bar_customdata(bars),
+                hovertemplate=HOVER_SINGLE,
             )
         )
         fig.update_layout(

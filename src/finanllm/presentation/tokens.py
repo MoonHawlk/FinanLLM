@@ -13,11 +13,12 @@ CSS naming rule (`theme_css`): `_` and `.` become `-`, so `ink_primary` -> `--in
 `space_px` -> `--space` (with a `px` unit). Stylesheets use only these `var(--role)` names.
 """
 
+import re
 import tomllib
 from importlib.resources import files
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 SERIES_SLOTS = 8
 COLOR_ROLES: tuple[str, ...] = (
@@ -34,6 +35,18 @@ COLOR_ROLES: tuple[str, ...] = (
     "other",
 )
 _REQUIRED: tuple[str, ...] = (*COLOR_ROLES, "series", "font_family", "radius_px", "space_px")
+# Opaque hex (#rrggbb) or rgb()/rgba(); nothing else can reach generated CSS or figures.
+_CHANNEL = r"\s*\d{1,3}\s*"
+_COLOR_VALUE = re.compile(
+    rf"^#[0-9a-fA-F]{{6}}$|^rgb\({_CHANNEL},{_CHANNEL},{_CHANNEL}\)$"
+    rf"|^rgba\({_CHANNEL},{_CHANNEL},{_CHANNEL},\s*(0|1|0?\.\d+|1\.0+)\s*\)$"
+)
+
+
+def _check_color(field: str, value: str) -> str:
+    if not _COLOR_VALUE.match(value):
+        raise ValueError(f"{field}: {value!r} is not #rrggbb, rgb(...) or rgba(...)")
+    return value
 
 
 class Theme(BaseModel):
@@ -57,6 +70,18 @@ class Theme(BaseModel):
     font_family: str
     radius_px: int
     space_px: int
+
+    @field_validator(*COLOR_ROLES)
+    @classmethod
+    def _color_value(cls, value: str, info: ValidationInfo) -> str:
+        return _check_color(str(info.field_name), value)
+
+    @field_validator("series")
+    @classmethod
+    def _series_values(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for i, color in enumerate(value, start=1):
+            _check_color(f"series.{i}", color)
+        return value
 
     def color(self, role: str) -> str:
         """Resolve a color role (`"surface"`, `"good"`, `"series.3"`); unknown -> ValueError."""
@@ -85,7 +110,12 @@ def available_themes() -> list[str]:
 
 
 def parse_theme(name: str, data: dict[str, Any]) -> Theme:
-    """Validate raw token data; a missing role raises `ValueError` naming it."""
+    """Validate raw token data; a missing role raises `ValueError` naming it.
+
+    The theme name comes from the file name, so a `name` key in the data is rejected.
+    """
+    if "name" in data:
+        raise ValueError(f"Theme {name!r}: 'name' is taken from the file name, remove the key")
     missing = [role for role in _REQUIRED if role not in data]
     if missing:
         raise ValueError(f"Theme {name!r} is missing role(s): {', '.join(missing)}")

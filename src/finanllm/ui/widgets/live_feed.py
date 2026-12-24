@@ -3,6 +3,7 @@
 from dash import html
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import recent_transactions
 from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
@@ -15,7 +16,7 @@ _LIMIT = 10
 @register
 class LiveFeed(Widget):
     id = "live_feed"
-    title = "Últimas transações"
+    title = TITLES["live_feed"]
     size = "full"
 
     def __init__(self) -> None:
@@ -39,7 +40,7 @@ class LiveFeed(Widget):
                         html.Span(
                             amount.display,
                             className="feed-amount",
-                            style={"color": theme.color(amount.role or "ink_primary")},
+                            style={"color": theme.color(amount.role)},
                         ),
                     ]
                 )

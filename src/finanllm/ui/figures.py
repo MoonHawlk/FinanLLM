@@ -8,11 +8,17 @@ from typing import Any
 
 import plotly.graph_objects as go
 
+from finanllm.presentation.policies import SIGN_ROLES
 from finanllm.presentation.tokens import Theme
-from finanllm.presentation.viewmodels import SeriesChart
+from finanllm.presentation.viewmodels import BarList, Column, SeriesChart
 
 GRAPH_CONFIG: Any = {"displayModeBar": False}
-HOVER = "%{x}<br>R$ %{y:,.2f}<extra>%{fullData.name}</extra>"
+# Hover text is pre-formatted by the presenters (format policy) and passed as customdata:
+# [label, value display]. The trace name (series) goes in the side box when there is one.
+HOVER = "%{customdata[0]}<br>%{customdata[1]}<extra>%{fullData.name}</extra>"
+HOVER_SINGLE = "%{customdata[0]}<br>%{customdata[1]}<extra></extra>"
+# DataTable filter queries per sign; the role for each sign comes from `SIGN_ROLES`.
+_SIGN_QUERY = {1: "> 0", -1: "< 0", 0: "= 0"}
 
 
 def _ticks(theme: Theme) -> dict[str, Any]:
@@ -64,6 +70,8 @@ def base_layout(theme: Theme, **overrides: Any) -> dict[str, Any]:
         "bargroupgap": 0.1,
         "barcornerradius": 4,
         "hoverlabel": {"font": {"family": theme.font_family}},
+        # No Plotly template: every visible property comes from the theme above.
+        "template": "none",
     }
     layout.update(overrides)
     return layout
@@ -96,6 +104,7 @@ def series_figure(chart: SeriesChart, theme: Theme, height: int) -> go.Figure:
                 y=[float(v) for v in s.values],  # float only at the Plotly boundary
                 name=s.name,
                 marker={"color": theme.color(s.role), **({"line": line} if line else {})},
+                customdata=list(zip(chart.x_labels, s.displays, strict=True)),
                 hovertemplate=HOVER,
             )
             for s in chart.series
@@ -110,3 +119,38 @@ def series_figure(chart: SeriesChart, theme: Theme, height: int) -> go.Figure:
         height=height,
     )
     return fig
+
+
+def bar_customdata(bars: BarList) -> list[tuple[str, str]]:
+    return [(b.label, b.display) for b in bars.bars]
+
+
+def column_styles(columns: tuple[Column, ...], widths: dict[str, str] | None = None) -> list[Any]:
+    """`style_cell_conditional` derived from the columns: alignment, tabular money, widths."""
+    widths = widths or {}
+    return [
+        {
+            "if": {"column_id": c.id},
+            "textAlign": c.align,
+            **({"fontVariantNumeric": "tabular-nums"} if c.kind == "money" else {}),
+            **(
+                {"width": widths[c.id], "minWidth": widths[c.id], "maxWidth": widths[c.id]}
+                if c.id in widths
+                else {}
+            ),
+        }
+        for c in columns
+    ]
+
+
+def sign_styles(columns: tuple[Column, ...], theme: Theme) -> list[Any]:
+    """`style_data_conditional` coloring money columns by sign, from the `SIGN_ROLES` policy."""
+    return [
+        {
+            "if": {"column_id": c.id, "filter_query": f"{{{c.id}}} {_SIGN_QUERY[sign]}"},
+            "color": theme.color(role),
+        }
+        for c in columns
+        if c.kind == "money"
+        for sign, role in SIGN_ROLES.items()
+    ]

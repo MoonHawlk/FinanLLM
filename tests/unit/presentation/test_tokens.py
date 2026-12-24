@@ -178,3 +178,36 @@ def test_presentation_imports_no_renderer_library() -> None:
                 assert not any(name == f or name.startswith(f + ".") for f in forbidden), (
                     f"{path.name} imports {name}"
                 )
+
+
+def test_name_key_in_theme_data_is_rejected() -> None:
+    data = _light_data()
+    data["name"] = "other"
+    with pytest.raises(ValueError, match="name"):
+        parse_theme("light", data)
+
+
+@pytest.mark.parametrize(
+    "value", ["red", "#fff", "#12345g", "#ffffff;} body {x", "rgb(1,2)", "url(x)", ""]
+)
+def test_color_values_must_be_hex6_or_rgb(value: str) -> None:
+    data = _light_data()
+    data["surface"] = value
+    with pytest.raises(ValueError, match="surface"):
+        parse_theme("bad", data)
+
+
+def test_series_values_are_validated_too() -> None:
+    data = _light_data()
+    data["series"] = ["red", *LIGHT_SERIES[1:]]
+    with pytest.raises(ValueError, match="series"):
+        parse_theme("bad", data)
+
+
+@pytest.mark.parametrize(
+    "value", ["#A1b2C3", "rgb(1, 2, 3)", "rgba(11,11,11,0.10)", "rgba(0,0,0,1)"]
+)
+def test_valid_color_values_are_accepted(value: str) -> None:
+    data = _light_data()
+    data["border"] = value
+    assert parse_theme("ok", data).border == value

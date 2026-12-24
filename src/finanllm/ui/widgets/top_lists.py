@@ -5,10 +5,11 @@ from typing import Literal
 from dash.dash_table.DataTable import DataTable
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import top_table
 from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
-from finanllm.ui.figures import table_cell, table_header
+from finanllm.ui.figures import column_styles, table_cell, table_header
 from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
@@ -29,19 +30,9 @@ def _table(view: InsightsView, kind: Literal["income", "expense"], theme: Theme)
         style_cell=table_cell(
             theme, overflow="hidden", textOverflow="ellipsis", maxWidth=0, fontSize="14px"
         ),
-        style_cell_conditional=[
-            {
-                "if": {"column_id": c.id},
-                "textAlign": c.align,
-                **({"fontVariantNumeric": "tabular-nums"} if c.kind == "money" else {}),
-                **(
-                    {"width": _WIDTHS[c.id], "minWidth": _WIDTHS[c.id], "maxWidth": _WIDTHS[c.id]}
-                    if c.id in _WIDTHS
-                    else {}
-                ),
-            }
-            for c in model.columns
-        ],
+        # Monochrome by design (dataviz spec): each list is already one sign, so the money
+        # cells' sign role would add no information here.
+        style_cell_conditional=column_styles(model.columns, _WIDTHS),
         tooltip_data=[{"description": row[1].display} for row in model.rows],
     )
 
@@ -49,7 +40,7 @@ def _table(view: InsightsView, kind: Literal["income", "expense"], theme: Theme)
 @register
 class TopIncome(Widget):
     id = "top_income"
-    title = "Maiores receitas"
+    title = TITLES["top_income"]
     size = "md"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:
@@ -59,7 +50,7 @@ class TopIncome(Widget):
 @register
 class TopExpenses(Widget):
     id = "top_expenses"
-    title = "Maiores despesas"
+    title = TITLES["top_expenses"]
     size = "md"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:

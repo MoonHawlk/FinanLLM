@@ -7,6 +7,8 @@ import pytest
 from dash.development.base_component import Component
 
 from finanllm.domain import Category, Transaction, TransactionFilter
+from finanllm.presentation.copy import TITLES
+from finanllm.presentation.policies import amount_role
 from finanllm.presentation.tokens import COLOR_ROLES, Theme, load_theme
 from finanllm.services import InsightsService
 from finanllm.ui.widgets import available_widgets, get_widgets
@@ -211,10 +213,7 @@ def _colors(node: object) -> set[str]:
     if isinstance(node, Component):
         return _colors(node.to_plotly_json())
     if isinstance(node, go.Figure):
-        # Plotly's default template only fills properties the figure leaves unset.
-        fig = node.to_dict()
-        fig["layout"].pop("template", None)
-        return _colors(fig)
+        return _colors(node.to_dict())
     if isinstance(node, dict):
         return {c for v in node.values() for c in _colors(v)}
     if isinstance(node, list | tuple):
@@ -248,3 +247,42 @@ def test_dark_and_light_renders_differ(populated) -> None:  # type: ignore[no-un
     assert light.layout.paper_bgcolor == LIGHT.surface
     assert dark.layout.paper_bgcolor == DARK.surface
     assert dark.data[0].marker.color == DARK.color("series.1")
+
+
+def test_transactions_table_sign_colors_follow_the_policy(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["transactions_table"])
+    styles = w.render(populated, DARK).style_data_conditional
+    by_query = {s["if"]["filter_query"]: s["color"] for s in styles}
+    assert by_query["{amount} < 0"] == DARK.color(amount_role(Decimal(-1)))
+    assert by_query["{amount} > 0"] == DARK.color(amount_role(Decimal(1)))
+
+
+def test_table_alignment_comes_from_columns(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["transactions_table"])
+    cond = w.render(populated, LIGHT).style_cell_conditional
+    align = {c["if"]["column_id"]: c["textAlign"] for c in cond}
+    assert align["amount"] == "right" and align["date"] == "left"
+
+
+def test_hover_text_uses_the_format_policy(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["monthly_trend"])
+    trace = w.render(populated, LIGHT).figure.data[0]
+    assert [list(c) for c in trace.customdata] == [
+        ["02/24", "R$ 3.500,00"],
+        ["03/24", "R$ 4.000,00"],
+    ]
+    assert "R$ %{" not in trace.hovertemplate
+    (bars,) = get_widgets(["expenses_by_category"])
+    bar = bars.render(populated, LIGHT).figure.data[0]
+    assert list(bar.customdata[0]) == ["Moradia", "R$ 1.234,56"]
+
+
+def test_figures_use_no_plotly_template(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["monthly_trend"])
+    template = w.render(populated, LIGHT).figure.to_dict()["layout"]["template"]
+    assert "layout" not in template  # "none": no template layout defaults (colors, fonts)
+
+
+def test_widget_titles_come_from_presentation_copy() -> None:
+    for w in get_widgets(available_widgets()):
+        assert w.title == TITLES[w.id]

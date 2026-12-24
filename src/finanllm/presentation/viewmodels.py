@@ -4,6 +4,11 @@ Built by `presenters` from an `InsightsView`; rendered by `finanllm.ui` (Dash) a
 `finanllm.reports` (PDF). Money stays `Decimal`; colors are role names resolved by a `Theme`
 at render time, never hex. Each model also carries the pt-BR display text, so every renderer
 shows the same words and numbers.
+
+Text rule: view-model text carries no decorative glyphs (direction arrows are added by the
+renderer from `Delta.up`). The only non-Latin-1 character a renderer may meet is
+`policies.MISSING` (an em dash), which print renderers may substitute; they must not assume
+any other non-Latin-1 glyph.
 """
 
 import datetime
@@ -16,7 +21,10 @@ ColumnKind = Literal["text", "date", "money"]
 
 @dataclass(frozen=True)
 class Delta:
-    """Month-over-month change: glyph + signed text, colored by `role` (`good`/`critical`)."""
+    """Month-over-month change: signed, glyph-free text colored by `role` (`good`/`critical`).
+
+    Renderers add the direction glyph from `up` so color is never the only signal.
+    """
 
     text: str
     up: bool
@@ -35,9 +43,12 @@ class KpiTile:
 
 @dataclass(frozen=True)
 class Series:
+    """One series; `displays` are the pt-BR formatted `values` (for hover text and labels)."""
+
     name: str
     role: str
     values: tuple[Decimal, ...]
+    displays: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -86,11 +97,14 @@ class Column:
 
 @dataclass(frozen=True)
 class Cell:
-    """`value` is the raw datum (for sorting), `display` its formatted text."""
+    """`value` is the raw datum (for sorting), `display` its formatted text, `role` its ink.
+
+    Money cells always carry their sign role (`policies.amount_role`).
+    """
 
     value: str | Decimal | datetime.date
     display: str
-    role: str | None = None
+    role: str = "ink_primary"
 
 
 @dataclass(frozen=True)

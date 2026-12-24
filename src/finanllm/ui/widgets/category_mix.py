@@ -3,6 +3,7 @@
 from dash import dcc
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import category_mix
 from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
@@ -14,7 +15,7 @@ from finanllm.ui.widgets.registry import register
 @register
 class CategoryMix(Widget):
     id = "category_mix"
-    title = "Composição das despesas por mês"
+    title = TITLES["category_mix"]
     size = "full"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:

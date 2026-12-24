@@ -7,12 +7,11 @@ from typing import Literal
 from finanllm.domain import Category, Transaction, TransactionFilter
 from finanllm.presentation.policies import (
     CATEGORY_SLOTS,
-    DOWN_GLYPH,
     EXPENSE_ROLE,
     INCOME_ROLE,
+    MISSING,
     OTHER_LABEL,
     SINGLE_SERIES_ROLE,
-    UP_GLYPH,
     amount_role,
     brl,
     fmt_count,
@@ -46,9 +45,16 @@ REPORT_NOTE = (
 
 
 def _delta(text: str, up: bool, good_when_up: bool) -> Delta:
-    glyph = UP_GLYPH if up else DOWN_GLYPH
     role = "good" if up == good_when_up else "critical"
-    return Delta(f"{glyph} {text} vs. mês anterior", up, role)
+    return Delta(f"{text} vs. mês anterior", up, role)
+
+
+def _series(name: str, role: str, values: tuple[Decimal, ...]) -> Series:
+    return Series(name, role, values, tuple(brl(v) for v in values))
+
+
+def _money_cell(amount: Decimal) -> Cell:
+    return Cell(amount, brl(amount), amount_role(amount))
 
 
 def kpi_tiles(view: InsightsView) -> list[KpiTile]:
@@ -74,7 +80,7 @@ def kpi_tiles(view: InsightsView) -> list[KpiTile]:
             "savings_rate",
             "Taxa de poupança",
             rate,
-            pct(rate * 100).lstrip("+") if rate is not None else "—",
+            pct(rate * 100).lstrip("+") if rate is not None else MISSING,
         ),
         KpiTile("count", "Transações", s.count, fmt_count(s.count)),
     ]
@@ -90,8 +96,8 @@ def monthly_chart(view: InsightsView) -> SeriesChart:
         x=months,
         x_labels=tuple(fmt_month(m) for m in months),
         series=(
-            Series("Receitas", INCOME_ROLE, tuple(p.income for p in trend)),
-            Series("Despesas", EXPENSE_ROLE, tuple(p.expenses for p in trend)),
+            _series("Receitas", INCOME_ROLE, tuple(p.income for p in trend)),
+            _series("Despesas", EXPENSE_ROLE, tuple(p.expenses for p in trend)),
         ),
     )
 
@@ -123,7 +129,7 @@ def category_mix(view: InsightsView) -> SeriesChart:
         x=months,
         x_labels=tuple(fmt_month(m) for m in months),
         series=tuple(
-            Series(
+            _series(
                 label, series_role_for(label), tuple(totals[label].get(m, _ZERO) for m in months)
             )
             for label in order
@@ -151,8 +157,7 @@ def top_table(view: InsightsView, kind: Literal["income", "expense"]) -> TableMo
     return TableModel(
         columns=(_DATE, _DESCRIPTION, _AMOUNT),
         rows=tuple(
-            (_date_cell(tx), _text_cell(tx.description), Cell(tx.amount, brl(tx.amount)))
-            for tx in txs
+            (_date_cell(tx), _text_cell(tx.description), _money_cell(tx.amount)) for tx in txs
         ),
     )
 
@@ -174,7 +179,7 @@ def transactions_table(view: InsightsView) -> TableModel:
                 _text_cell(tx.description),
                 _text_cell((tx.category or Category.UNCATEGORIZED).value),
                 _text_cell(tx.source),
-                Cell(tx.amount, brl(tx.amount), amount_role(tx.amount)),
+                _money_cell(tx.amount),
             )
             for tx in txs
         ),
@@ -190,7 +195,7 @@ def recent_transactions(view: InsightsView, limit: int = 10) -> TableModel:
             (
                 _date_cell(tx),
                 _text_cell(tx.description),
-                Cell(tx.amount, brl(tx.amount), amount_role(tx.amount)),
+                _money_cell(tx.amount),
             )
             for tx in recent
         ),

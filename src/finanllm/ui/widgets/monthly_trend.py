@@ -3,6 +3,7 @@
 from dash import dcc
 from dash.development.base_component import Component
 
+from finanllm.presentation.copy import TITLES
 from finanllm.presentation.presenters import monthly_chart
 from finanllm.presentation.tokens import Theme
 from finanllm.services import InsightsView
@@ -14,7 +15,7 @@ from finanllm.ui.widgets.registry import register
 @register
 class MonthlyTrend(Widget):
     id = "monthly_trend"
-    title = "Receitas e despesas por mês"
+    title = TITLES["monthly_trend"]
     size = "md"
 
     def render(self, view: InsightsView, theme: Theme) -> Component:

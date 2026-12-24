@@ -4,13 +4,16 @@ Color policy — color follows the entity, never its rank:
   - the 7 most frequent expense categories of the sample take fixed slots `series.1`..`series.7`;
     every other category folds into `other` (a neutral, not a slot). Filters never repaint.
   - income is `series.1`, expenses `series.2`; single-series charts use `series.1`.
-  - money sign: positive -> `good`, negative -> `critical`, zero -> `ink_primary`.
+  - money sign (`SIGN_ROLES`, data shared by every renderer): positive -> `good`,
+    negative -> `critical`, zero -> `ink_primary`.
 
-Format policy — pt-BR: `R$ 1.234,56`, `+12,3%`, `05/03/2024`, month ticks `03/24`.
+Format policy — pt-BR: `R$ 1.234,56`, `+12,3%`, `05/03/2024`, month ticks `03/24`; a missing
+value is `MISSING` (an em dash), a constant so print renderers can substitute it.
 
-Accessibility policy — identity is never carried by color alone: deltas carry an arrow glyph
-(`UP_GLYPH`/`DOWN_GLYPH`) and a sign, charts carry legends or labels, money carries its sign,
-and every chart has a table view (the transactions table).
+Accessibility policy — identity is never carried by color alone: deltas carry a sign and the
+renderer adds a direction glyph (`UP_GLYPH`/`DOWN_GLYPH`, kept out of view-model text);
+charts carry legends or labels, money carries its sign, and every chart has a table view
+(the transactions table).
 """
 
 import datetime
@@ -25,6 +28,8 @@ OTHER_ROLE = "other"
 OTHER_LABEL = "Outros"
 UP_GLYPH = "▲"
 DOWN_GLYPH = "▼"
+MISSING = "—"
+SIGN_ROLES: dict[int, str] = {1: "good", -1: "critical", 0: "ink_primary"}
 
 CATEGORY_SLOTS: dict[Category, int] = {
     Category.ALIMENTACAO: 1,
@@ -45,12 +50,8 @@ def series_role_for(category: Category | str) -> str:
 
 
 def amount_role(amount: Decimal) -> str:
-    """Ink role for a signed amount."""
-    if amount > 0:
-        return "good"
-    if amount < 0:
-        return "critical"
-    return "ink_primary"
+    """Ink role for a signed amount, from `SIGN_ROLES`."""
+    return SIGN_ROLES[(amount > 0) - (amount < 0)]
 
 
 def brl(value: Decimal | float) -> str:
@@ -64,7 +65,7 @@ def brl(value: Decimal | float) -> str:
 def pct(value: float | None) -> str:
     """Signed percentage with one decimal and a comma; `None` -> an em dash."""
     if value is None:
-        return "—"
+        return MISSING
     return f"{value:+.1f}%".replace(".", ",")
 
 
