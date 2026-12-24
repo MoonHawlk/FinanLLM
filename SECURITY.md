@@ -15,7 +15,7 @@ preferred real provider.
 | Boundary | Risk | Control |
 | --- | --- | --- |
 | LLM provider | Data leaves the process | S1, S2 |
-| MCP clients (agents) | Over-broad tool use, file reads | S3 |
+| MCP clients (agents) | Over-broad tool use, file reads; disclosure of tool results to the agent's (possibly remote) model provider | S1, S3 |
 | HTTP clients | Unauthorised writes | S4 |
 | Input files / descriptions | Prompt injection, malformed data | S5 |
 | Configuration | Secret leakage | S6 |

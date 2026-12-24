@@ -962,7 +962,7 @@ flowchart LR
 
   <div class="procedure" id="proc-ollama">
     <h3><span class="proc-id">IP-9</span>Ollama (recommended model provider)</h3>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>Ollama keeps every description on your machine. It is the default recommendation (ADR 0007). No opt-in flag is needed.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>With Ollama, the classifier keeps every description on your machine. MCP tool results still go to the agent's model provider. Ollama is the default recommendation (ADR 0007). No opt-in flag is needed.</p></aside>
     <ol>
       <li>Install Ollama from <code>https://ollama.com</code>.</li>
       <li>Run <code>ollama list</code>.<span class="result">Result: the command answers; the list can be empty.</span></li>
@@ -1467,7 +1467,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   "svc_api": {"title": "compose service api", "zone": "Compose", "responsibilities": ["Publishes 127.0.0.1:8000 only; forwards provider, model and API-key variables."], "files": ["docker-compose.yml"], "patterns": ["settings-object"]},
   "svc_dashboard": {"title": "compose service dashboard", "zone": "Compose", "responsibilities": ["Publishes 127.0.0.1:8050 only; forwards provider and model variables."], "files": ["docker-compose.yml"], "patterns": ["settings-object"]},
   "svc_ollama": {"title": "compose service ollama", "zone": "Compose · profile llm", "responsibilities": ["Local open-weight model server on the compose network; no published port.", "Models persist in the ollama-models volume."], "files": ["docker-compose.yml"], "patterns": ["strategy"]},
-  "local_ollama": {"title": "Ollama on the host", "zone": "Open-source model server", "responsibilities": ["Recommended real provider: descriptions never leave the machine.", "Default model llama3.1 at http://localhost:11434."], "files": ["src/finanllm/adapters/llm/ollama.py"], "patterns": ["strategy"]},
+  "local_ollama": {"title": "Ollama on the host", "zone": "Open-source model server", "responsibilities": ["Recommended real provider: classifier descriptions never leave the machine (MCP is a separate path).", "Default model llama3.1 at http://localhost:11434."], "files": ["src/finanllm/adapters/llm/ollama.py"], "patterns": ["strategy"]},
   "claude": {"title": "Claude API", "zone": "Remote · opt-in", "responsibilities": ["Used only with FINANLLM_LLM_PROVIDER=anthropic and FINANLLM_ALLOW_REMOTE_LLM=true.", "Receives redacted descriptions only."], "files": ["src/finanllm/adapters/llm/anthropic.py", "src/finanllm/bootstrap.py"], "patterns": ["strategy", "factory"]},
   "agent": {"title": "Agent client", "zone": "External", "responsibilities": ["Claude Desktop or Claude Code starts the MCP server as a subprocess (stdio).", "Receives ids, dates, amounts, categories, sources and redacted descriptions; its model provider may be remote."], "files": ["src/finanllm/mcp/server.py"], "patterns": ["composition-root"]}
 }
