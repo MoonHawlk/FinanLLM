@@ -122,3 +122,26 @@ def test_kafka_missing_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(__import__("sys").modules, "confluent_kafka", None)
     with pytest.raises(MissingExtraError, match=r"finanllm\[kafka\]"):
         list(KafkaStream("tx", "h").subscribe(threading.Event()))
+
+
+def test_kafka_missing_extra_fails_at_construction(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Eager: the install hint must surface on the caller's thread, not inside the
+    # stream's daemon thread.
+    monkeypatch.setitem(__import__("sys").modules, "confluent_kafka", None)
+    with pytest.raises(MissingExtraError, match=r"finanllm\[kafka\]"):
+        KafkaStream("tx", "h")
+
+
+class _ErrorMsg(_Msg):
+    def __init__(self) -> None:
+        super().__init__(b"", error="broker down")
+
+
+def test_kafka_errors_are_logged_and_counted(caplog: pytest.LogCaptureFixture) -> None:
+    stop = threading.Event()
+    consumer = _FakeConsumer([_ErrorMsg()], stop)
+    stream = KafkaStream("tx", "h", consumer_factory=lambda _cfg: consumer)
+    with caplog.at_level("WARNING"):
+        assert list(stream.subscribe(stop)) == []
+    assert stream.skipped == 1
+    assert "broker down" in caplog.text

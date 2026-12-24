@@ -25,7 +25,7 @@ class AnthropicLLM:
         model: str = "claude-opus-5-5",
         api_key: str | None = None,
         client: Any | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int = 16000,  # covers adaptive thinking plus text; < SDK non-stream cap
         effort: str = "low",
         fallbacks: bool = True,
     ) -> None:
@@ -67,11 +67,7 @@ class AnthropicLLM:
                 response = self._client.messages.create(**kwargs)
         except Exception as exc:  # SDK APIError, or anything a client raises
             raise LLMError(f"Claude request failed: {exc}") from exc
-        predictions = parse_items(self._extract(response), len(descriptions), categories)
-        if self.last_usage is not None:
-            for key, value in self.last_usage.items():
-                self.total_usage[key] += value
-        return predictions
+        return parse_items(self._extract(response), len(descriptions), categories)
 
     def _extract(self, response: Any) -> dict[str, Any]:
         usage = getattr(response, "usage", None)
@@ -80,6 +76,9 @@ class AnthropicLLM:
                 "input_tokens": int(usage.input_tokens),
                 "output_tokens": int(usage.output_tokens),
             }
+            # Count before any check below: refused or unparseable responses are billed too.
+            for key, value in self.last_usage.items():
+                self.total_usage[key] += value
         stop_reason = getattr(response, "stop_reason", None)
         if stop_reason in ("refusal", "max_tokens"):
             details = getattr(response, "stop_details", None)

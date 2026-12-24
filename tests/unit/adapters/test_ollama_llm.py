@@ -83,3 +83,22 @@ def test_non_json_response_body_raises_llm_error() -> None:
     )
     with pytest.raises(LLMError):
         llm.classify(["x"], classifiable_categories())
+
+
+def test_output_length_is_capped_and_default_timeout_suits_cpu_machines() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json=_payload([{"index": 0, "category": "Mercado", "confidence": 1, "rationale": ""}]),
+        )
+
+    OllamaLLM(client=_client(httpx.MockTransport(handler))).classify(
+        ["x"], classifiable_categories()
+    )
+    body = seen["body"]
+    assert isinstance(body, dict)
+    assert body["options"]["num_predict"] == 4096
+    assert OllamaLLM()._client.timeout.read == 120.0

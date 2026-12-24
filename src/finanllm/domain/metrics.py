@@ -71,7 +71,7 @@ def group_small_into_other(
     cutoff = total * Decimal(str(threshold))
     kept = [(k, v) for k, v in items if v >= cutoff]
     small = [v for _, v in items if v < cutoff]
-    if not small:
+    if len(small) < 2:  # renaming one small slice "Outros" would only hide its name
         return list(items)
     return [*kept, (other_label, sum(small, _ZERO))]
 

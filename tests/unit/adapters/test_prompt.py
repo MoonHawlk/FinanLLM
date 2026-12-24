@@ -1,6 +1,11 @@
 import pytest
 
-from finanllm.adapters.llm._prompt import build_response_schema, build_user_prompt, parse_items
+from finanllm.adapters.llm._prompt import (
+    MAX_RATIONALE_LENGTH,
+    build_response_schema,
+    build_user_prompt,
+    parse_items,
+)
 from finanllm.domain import Category, classifiable_categories
 from finanllm.errors import LLMError
 
@@ -80,3 +85,11 @@ def test_forged_delimiter_and_newlines_are_neutralized() -> None:
     inner = prompt.split("<transactions>")[1].split("</transactions>")[0]
     assert inner.strip().count("\n") == 0  # still a single item line, no injected item
     assert "1: x" in inner and inner.strip().startswith("0: ")
+
+
+def test_long_rationale_is_truncated() -> None:
+    payload = {
+        "items": [{"index": 0, "category": "Mercado", "confidence": 0.5, "rationale": "x" * 5000}]
+    }
+    (prediction,) = parse_items(payload, 1, classifiable_categories())
+    assert len(prediction.rationale) == MAX_RATIONALE_LENGTH == 300

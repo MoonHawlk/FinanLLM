@@ -1,6 +1,7 @@
 """Kafka stream (requires the ``kafka`` extra unless a consumer factory is injected)."""
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -8,6 +9,8 @@ from typing import Any
 from finanllm.adapters.sources._mapping import CsvColumns, row_to_transaction
 from finanllm.domain import Transaction
 from finanllm.errors import MissingExtraError, SourceError
+
+logger = logging.getLogger(__name__)
 
 _COLUMNS = CsvColumns(
     date="date", amount="amount", description="description", category="category", id="id"
@@ -33,6 +36,15 @@ class KafkaStream:
         self.poll_timeout_s = poll_timeout_s
         self.name = name
         self.skipped = 0
+        self._consumer_cls: Any = None
+        if consumer_factory is None:
+            # Check the extra eagerly, on the caller's thread: inside the stream's daemon
+            # thread the install hint would never reach the CLI.
+            try:
+                from confluent_kafka import Consumer
+            except ImportError as exc:
+                raise MissingExtraError("kafka", "Kafka stream") from exc
+            self._consumer_cls = Consumer
 
     def _create_consumer(self) -> Any:
         config = {
@@ -42,11 +54,7 @@ class KafkaStream:
         }
         if self.consumer_factory is not None:
             return self.consumer_factory(config)
-        try:
-            from confluent_kafka import Consumer
-        except ImportError as exc:
-            raise MissingExtraError("kafka", "Kafka stream") from exc
-        return Consumer(config)
+        return self._consumer_cls(config)
 
     def subscribe(self, stop: threading.Event) -> Iterator[Transaction]:
         self.skipped = 0
@@ -63,6 +71,7 @@ class KafkaStream:
                 if message is None:
                     continue
                 if message.error():
+                    logger.warning("kafka error on %s: %s", self.topic, message.error())
                     self.skipped += 1
                     continue
                 try:
