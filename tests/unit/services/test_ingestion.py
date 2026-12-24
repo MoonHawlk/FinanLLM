@@ -154,3 +154,30 @@ def test_consume_breaks_when_stream_ignores_stop() -> None:
     repo = InMemoryRepository()
     IngestionService(repo).consume_stream(_IgnoresStopStream(), threading.Event(), batch_size=3)
     assert len(repo.all()) == 5
+
+
+class _SkippingSource:
+    name = "skipping"
+
+    def __init__(self, txs: list[Transaction], skipped: int) -> None:
+        self._txs = txs
+        self._skipped = skipped
+        self.skipped = 0
+
+    def read(self) -> Iterator[Transaction]:
+        self.skipped = 0
+        yield from self._txs
+        self.skipped = self._skipped  # known only once the iterator is exhausted
+
+
+def test_ingest_reports_and_logs_rows_the_source_skipped(caplog: pytest.LogCaptureFixture) -> None:
+    service = IngestionService(InMemoryRepository())
+    with caplog.at_level("WARNING"):
+        report = service.ingest(_SkippingSource([_tx("a")], skipped=2))
+    assert report == IngestReport(read=1, added=1, classified=0, skipped=2)
+    assert "skipped 2" in caplog.text
+
+
+def test_source_without_skipped_counter_reports_zero() -> None:
+    report = IngestionService(InMemoryRepository()).ingest(_ListSource([_tx("a")]))
+    assert report.skipped == 0

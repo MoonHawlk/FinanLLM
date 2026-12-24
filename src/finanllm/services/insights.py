@@ -47,7 +47,11 @@ class InsightsService:
         trend = monthly_trend(txs)
         delta: MonthDelta | None = None
         if txs:
-            month = filters.end_month or trend[-1].month
+            # Clamp to the latest month of the whole dataset: an end_month past all data
+            # would compare two empty months. A filtered view may still compare a month in
+            # which the filtered rows are zero.
+            latest = max(tx.month for tx in everything)
+            month = min(filters.end_month, latest) if filters.end_month else trend[-1].month
             delta = month_over_month(txs, month)
         return InsightsView(
             filters=filters,

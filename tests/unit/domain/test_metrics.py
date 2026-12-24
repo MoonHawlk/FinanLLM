@@ -133,3 +133,8 @@ def test_month_over_month_absent_month_uses_zero_values() -> None:
 def test_top_n_negative_raises() -> None:
     with pytest.raises(ValueError, match="n must be"):
         top_n(BASIC, n=-1)
+
+
+def test_group_small_keeps_a_single_small_slice_named() -> None:
+    items = [("A", Decimal(97)), ("B", Decimal(3))]
+    assert group_small_into_other(items) == items

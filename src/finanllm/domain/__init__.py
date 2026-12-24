@@ -13,9 +13,15 @@ from finanllm.domain.metrics import (
     summary,
     top_n,
 )
-from finanllm.domain.transaction import Transaction, make_transaction_id
+from finanllm.domain.transaction import (
+    MAX_ABS_AMOUNT,
+    Transaction,
+    check_amount,
+    make_transaction_id,
+)
 
 __all__ = [
+    "MAX_ABS_AMOUNT",
     "Category",
     "MonthDelta",
     "MonthPoint",
@@ -23,6 +29,7 @@ __all__ = [
     "Transaction",
     "TransactionFilter",
     "by_category",
+    "check_amount",
     "classifiable_categories",
     "group_small_into_other",
     "make_transaction_id",

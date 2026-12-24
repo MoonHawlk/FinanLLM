@@ -70,3 +70,20 @@ def test_with_category_validates_confidence() -> None:
 def test_with_category_rejects_unknown_category() -> None:
     with pytest.raises(ValidationError):
         _tx().with_category("Lazer", 0.5)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("amount", ["1e13", "-1e13", "1e30", "10000000000000.00", "1e999999999"])
+def test_amount_at_or_above_bound_is_rejected(amount: str) -> None:
+    with pytest.raises(ValidationError, match="amount"):
+        _tx(amount)
+
+
+@pytest.mark.parametrize("amount", ["9999999999999.99", "-9999999999999.99", "0"])
+def test_amount_below_bound_is_accepted(amount: str) -> None:
+    assert _tx(amount).amount == Decimal(amount)
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity", "sNaN"])
+def test_non_finite_amount_is_rejected(amount: str) -> None:
+    with pytest.raises(ValidationError):
+        _tx(amount)

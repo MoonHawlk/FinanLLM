@@ -97,7 +97,18 @@ def test_llm_error_retries_then_uncategorized():
     out = ClassificationService(llm).classify_descriptions(["a", "b"])
     assert llm.count == 2
     assert all(p.category is Category.UNCATEGORIZED and p.confidence == 0.0 for p in out)
-    assert "down" in out[0].rationale
+    assert out[0].rationale.startswith("LLM call failed")
+
+
+def test_provider_exception_text_stays_out_of_the_rationale(caplog) -> None:
+    secret = "http://10.0.0.5:11434/api/chat returned 500 req_abc123"
+    svc = ClassificationService(BrokenLLM(exc=LLMError(secret)), max_retries=0)
+    with caplog.at_level(logging.WARNING):
+        out = svc.classify_descriptions(["a"])
+    assert secret not in out[0].rationale
+    assert "10.0.0.5" not in out[0].rationale
+    assert out[0].rationale.startswith("LLM call failed")
+    assert secret in caplog.text  # the operator still gets the detail
 
 
 def test_arbitrary_exception_degrades():
@@ -206,7 +217,7 @@ def test_cached_disallowed_category_is_a_miss():
     assert len(spy.calls) == 1
 
 
-def test_redacted_text_reaches_the_llm_but_cache_keys_use_original() -> None:
+def test_redacted_text_reaches_the_llm_and_keys_the_cache() -> None:
     spy = SpyLLM()
     svc = ClassificationService(spy)
     raw = "Pix - Enviado - 123.456.789-09 joao@x.com"
@@ -215,6 +226,27 @@ def test_redacted_text_reaches_the_llm_but_cache_keys_use_original() -> None:
     # same original again is a cache hit: no second LLM call
     svc.classify_descriptions([raw])
     assert len(spy.calls) == 1
+    assert svc.is_cached(raw)
+
+
+def test_disk_cache_holds_no_raw_pii(tmp_path) -> None:
+    path = tmp_path / "c.json"
+    svc = ClassificationService(SpyLLM(), PredictionCache(path))
+    svc.classify_descriptions(["Pix - Enviado - 123.456.789-09 joao.silva@gmail.com"])
+    text = path.read_text(encoding="utf-8")
+    assert "123.456.789-09" not in text
+    assert "joao.silva" not in text
+    assert "[cpf]" in text
+
+
+def test_descriptions_differing_only_in_pii_make_one_llm_item() -> None:
+    spy = SpyLLM()
+    svc = ClassificationService(spy)
+    out = svc.classify_descriptions(
+        ["Pix - Enviado - 123.456.789-09", "Pix - Enviado - 987.654.321-00"]
+    )
+    assert spy.calls == [["Pix - Enviado - [CPF]"]]
+    assert out[0] == out[1]
 
 
 def test_redaction_can_be_disabled() -> None:
@@ -244,3 +276,65 @@ def test_is_cached_after_first_classification() -> None:
     assert not svc.is_cached("Padaria Central")
     svc.classify_descriptions(["Padaria Central"])
     assert svc.is_cached("Padaria Central 12/03")  # same normalized key
+
+
+def test_cache_put_and_save_are_safe_across_threads(tmp_path) -> None:
+    import sys
+    import threading
+
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # switch threads often, so the race shows up reliably
+
+    path = tmp_path / "c.json"
+    cache = PredictionCache(path)
+    pred = Prediction(category=Category.MERCADO, confidence=0.9)
+    for i in range(3000):
+        cache.put(f"seed {i}", pred)
+    errors: list[BaseException] = []
+
+    def writer(prefix: str) -> None:
+        try:
+            for i in range(20_000):  # bounded, so each save stays cheap
+                cache.put(f"{prefix} {i}", pred)
+        except BaseException as exc:  # collected: thread exceptions do not fail pytest
+            errors.append(exc)
+
+    def saver() -> None:
+        try:
+            for _ in range(200):
+                cache.save()
+                if not any(t.is_alive() for t in writers):
+                    break
+        except BaseException as exc:
+            errors.append(exc)
+
+    writers = [threading.Thread(target=writer, args=(f"w{n}",)) for n in range(2)]
+    savers = [threading.Thread(target=saver) for _ in range(2)]
+    for t in writers + savers:
+        t.start()
+    try:
+        for t in writers + savers:
+            t.join(timeout=60)
+    finally:
+        sys.setswitchinterval(previous)
+    assert errors == []
+    cache.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert len(saved) == 3000 + 2 * 20_000
+    assert all(cache.get(key) is not None for key in saved)
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_failed_save_leaves_no_temp_file(tmp_path, monkeypatch) -> None:
+    import os
+
+    path = tmp_path / "c.json"
+    cache = PredictionCache(path)
+    cache.put("k", Prediction(category=Category.MERCADO, confidence=0.9))
+
+    def broken_replace(src, dst):
+        raise OSError("locked")
+
+    monkeypatch.setattr(os, "replace", broken_replace)
+    cache.save()
+    assert list(tmp_path.iterdir()) == []

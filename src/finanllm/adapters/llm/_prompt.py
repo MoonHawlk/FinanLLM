@@ -8,6 +8,9 @@ from finanllm.domain import Category, classifiable_categories
 from finanllm.errors import LLMError
 from finanllm.ports.llm import Prediction
 
+MAX_RATIONALE_LENGTH = 300
+"""Model-authored rationales are returned to API and MCP callers: keep them bounded."""
+
 SYSTEM_PROMPT = (
     "You are a financial analyst categorizing Brazilian bank-statement lines. "
     "Each description is a raw line from a bank statement, written in Portuguese. "
@@ -71,7 +74,8 @@ def parse_items(
 ) -> list[Prediction]:
     """Validate a provider payload into ``n`` predictions ordered by index.
 
-    Nothing is clamped or repaired: any deviation raises ``LLMError``.
+    Nothing is clamped or repaired (any deviation raises ``LLMError``), except that an
+    over-long rationale is truncated to ``MAX_RATIONALE_LENGTH`` characters.
     """
     items = payload.get("items")
     if not isinstance(items, list) or len(items) != n:
@@ -101,6 +105,8 @@ def parse_items(
         if not isinstance(rationale, str):
             raise LLMError("invalid rationale")
         by_index[index] = Prediction(
-            category=allowed[category], confidence=float(confidence), rationale=rationale
+            category=allowed[category],
+            confidence=float(confidence),
+            rationale=rationale[:MAX_RATIONALE_LENGTH],
         )
     return [by_index[i] for i in range(n)]

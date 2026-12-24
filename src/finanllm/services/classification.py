@@ -1,9 +1,12 @@
 """Classification service: dedupe, cache, batch, bounded retries, safe degradation."""
 
+import contextlib
 import json
 import logging
 import os
 import re
+import threading
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,11 +33,16 @@ def normalize_description(text: str) -> str:
 
 
 class PredictionCache:
-    """Normalized description -> Prediction, optionally persisted as JSON."""
+    """Normalized description -> Prediction, optionally persisted as JSON.
+
+    Thread-safe: the stream thread, API workers, MCP tools and Dash callbacks share it.
+    """
 
     def __init__(self, path: Path | None) -> None:
         self._path = path
         self._items: dict[str, Prediction] = {}
+        self._lock = threading.Lock()  # guards _items
+        self._save_lock = threading.Lock()  # serializes snapshot + write + replace
         if path is not None and path.exists():
             self._load(path)
 
@@ -47,22 +55,32 @@ class PredictionCache:
             self._items = {}
 
     def get(self, key: str) -> Prediction | None:
-        return self._items.get(key)
+        with self._lock:
+            return self._items.get(key)
 
     def put(self, key: str, prediction: Prediction) -> None:
-        self._items[key] = prediction
+        with self._lock:
+            self._items[key] = prediction
 
     def save(self) -> None:
+        """Write a snapshot atomically (unique temp file, then ``os.replace``)."""
         if self._path is None:
             return
-        payload = {key: p.model_dump(mode="json") for key, p in self._items.items()}
-        tmp = self._path.with_name(self._path.name + ".tmp")
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except OSError as exc:
-            logger.warning("Could not save prediction cache %s: %s", self._path, exc)
+        # Holding the save lock across snapshot and replace keeps an older snapshot from
+        # overwriting a newer one, and avoids concurrent replaces of the same file.
+        with self._save_lock:
+            with self._lock:
+                items = dict(self._items)
+            payload = {key: p.model_dump(mode="json") for key, p in items.items()}
+            tmp = self._path.with_name(f"{self._path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+                os.replace(tmp, self._path)
+            except OSError as exc:
+                logger.warning("Could not save prediction cache %s: %s", self._path, exc)
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
 
 
 class ClassificationService:
@@ -87,15 +105,20 @@ class ClassificationService:
         """Exactly the text that would be sent to the LLM (redacted when `redact_pii`)."""
         return redact(description) if self._redact_pii else description
 
+    def _cache_key(self, prepared: str) -> str:
+        """Key on the text the model would see, so the disk cache holds no raw PII."""
+        return normalize_description(prepared)
+
     def is_cached(self, description: str) -> bool:
         """True when a valid cached prediction exists, i.e. classifying sends nothing."""
-        cached = self._cache.get(normalize_description(description))
+        cached = self._cache.get(self._cache_key(self.prepare_for_llm(description)))
         return cached is not None and cached.category in self._allowed
 
     def classify_descriptions(self, descriptions: Sequence[str]) -> list[Prediction]:
-        keys = [normalize_description(d) for d in descriptions]
+        prepared = [self.prepare_for_llm(d) for d in descriptions]
+        keys = [self._cache_key(text) for text in prepared]
         representative: dict[str, str] = {}
-        for key, text in zip(keys, descriptions, strict=True):
+        for key, text in zip(keys, prepared, strict=True):
             representative.setdefault(key, text)
 
         results: dict[str, Prediction] = {}
@@ -109,7 +132,7 @@ class ClassificationService:
 
         for start in range(0, len(missing), self._batch_size):
             batch_keys = missing[start : start + self._batch_size]
-            texts = [self.prepare_for_llm(representative[k]) for k in batch_keys]
+            texts = [representative[k] for k in batch_keys]
             predictions, reason = self._call_with_retries(texts)
             for i, key in enumerate(batch_keys):
                 if predictions is None:
@@ -132,7 +155,11 @@ class ClassificationService:
                 if not reason:
                     return list(predictions), ""
             except Exception as exc:  # any provider failure must degrade safely
-                reason = f"LLM call failed: {exc}"
+                # The exception text can hold internal URLs or request ids: log it for the
+                # operator, but return only a generic rationale to API and MCP callers.
+                logger.warning("Classification attempt %d failed: %r", attempt + 1, exc)
+                reason = f"LLM call failed ({type(exc).__name__})"
+                continue
             logger.warning("Classification attempt %d failed: %s", attempt + 1, reason)
         return None, reason
 

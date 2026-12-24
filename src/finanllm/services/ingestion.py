@@ -1,12 +1,15 @@
 """Ingestion: read from a source or stream, classify what is missing, store."""
 
+import logging
 import threading
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from finanllm.domain import Transaction
 from finanllm.ports import TransactionRepository, TransactionSource, TransactionStream
+
+logger = logging.getLogger(__name__)
 
 
 class TransactionClassifier(Protocol):
@@ -18,6 +21,7 @@ class IngestReport:
     read: int
     added: int
     classified: int
+    skipped: int = 0
 
 
 class IngestionService:
@@ -28,7 +32,13 @@ class IngestionService:
         self._classifier = classifier
 
     def ingest(self, source: TransactionSource) -> IngestReport:
-        return self.ingest_items(source.read())
+        report = self.ingest_items(source.read())
+        # Read the counter only now: sources fill it while their iterator is consumed.
+        skipped = int(getattr(source, "skipped", 0) or 0)
+        if skipped:
+            logger.warning("%s: skipped %d malformed rows", source.name, skipped)
+            report = replace(report, skipped=skipped)
+        return report
 
     def ingest_items(self, txs: Iterable[Transaction]) -> IngestReport:
         items = list(txs)

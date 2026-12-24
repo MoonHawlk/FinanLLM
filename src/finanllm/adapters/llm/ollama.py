@@ -15,6 +15,8 @@ from finanllm.domain import Category
 from finanllm.errors import LLMError
 from finanllm.ports.llm import Prediction
 
+_MAX_OUTPUT_TOKENS = 4096  # bounds model output; a 20-item batch needs about 1.5k tokens
+
 
 class OllamaLLM:
     name = "ollama"
@@ -23,7 +25,7 @@ class OllamaLLM:
         self,
         model: str = "llama3.1",
         host: str = "http://localhost:11434",
-        timeout_s: float = 60.0,
+        timeout_s: float = 120.0,  # a 20-item batch on a CPU-only machine can exceed 60 s
         client: httpx.Client | None = None,
     ) -> None:
         self._model = model
@@ -37,7 +39,7 @@ class OllamaLLM:
             "model": self._model,
             "stream": False,
             "format": build_response_schema(categories),
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_predict": _MAX_OUTPUT_TOKENS},
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": build_user_prompt(descriptions, categories)},

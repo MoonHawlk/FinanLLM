@@ -76,3 +76,22 @@ def test_filter_matching_nothing_is_safe() -> None:
     assert view.transactions == []
     assert view.month_delta is None
     assert view.available_months == ["2024-01", "2024-02"]
+
+
+def test_month_delta_is_clamped_to_the_latest_month_with_data() -> None:
+    view = InsightsService(_repo()).view(TransactionFilter(end_month="2024-03"))
+    assert view.month_delta is not None
+    assert view.month_delta.month == "2024-02"
+    assert view.month_delta.previous_month == "2024-01"
+
+
+def test_filtered_category_without_spend_in_end_month_still_compares_that_month() -> None:
+    # MERCADO spends only in January; the data reaches February through SAUDE.
+    repo = InMemoryRepository()
+    repo.add_many([_tx("a", 1, "-100", Category.MERCADO), _tx("b", 2, "-50", Category.SAUDE)])
+    flt = TransactionFilter(end_month="2024-02", categories=frozenset({Category.MERCADO}))
+    delta = InsightsService(repo).view(flt).month_delta
+    assert delta is not None
+    assert delta.month == "2024-02"
+    assert delta.previous_month == "2024-01"
+    assert delta.expenses_pct == -100.0

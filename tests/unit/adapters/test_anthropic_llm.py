@@ -138,3 +138,24 @@ def test_failed_call_resets_last_usage_and_keeps_total() -> None:
         llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
     assert llm.last_usage is None
     assert llm.total_usage == {"input_tokens": 11, "output_tokens": 7}
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _response(stop_reason="refusal"),
+        _response(stop_reason="max_tokens"),
+        _response(text="not json"),
+    ],
+)
+def test_usage_is_counted_for_billed_calls_that_fail_to_parse(response: Any) -> None:
+    llm = AnthropicLLM(client=FakeClient(response))
+    with pytest.raises(LLMError):
+        llm.classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    assert llm.total_usage == {"input_tokens": 11, "output_tokens": 7}
+
+
+def test_default_max_tokens_leaves_room_for_adaptive_thinking() -> None:
+    client = FakeClient()
+    AnthropicLLM(client=client).classify(["VIVO", "SUPERMERCADO"], classifiable_categories())
+    assert client.calls[0][1]["max_tokens"] == 16000
