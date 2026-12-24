@@ -473,3 +473,11 @@ def test_loopback_bind_has_no_host_hint(host: str, monkeypatch: pytest.MonkeyPat
     _patch_dash_run(monkeypatch)
     result = runner.invoke(app, ["dashboard", "--host", host])
     assert _HOSTS_HINT not in result.output
+
+
+def test_ipv6_bind_hint_brackets_the_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The Host header (and so the allow-list) carries IPv6 literals in brackets.
+    _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", "fe80::1"])
+    assert result.exit_code == 0, result.output
+    assert """'["127.0.0.1", "localhost", "[fe80::1]"]'""" in result.output

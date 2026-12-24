@@ -106,10 +106,12 @@ def _warn_if_exposed(host: str, advice: str, allowed_hosts: list[str]) -> None:
     )
     # The servers check the Host header (DNS-rebinding guard): remote clients need their name
     # in the allow-list. No hint when it already allows any host or the bind name itself.
+    name = f"[{host}]" if ":" in host else host  # IPv6 literals are bracketed in Host
     listed = {h.lower() for h in allowed_hosts}
-    if "*" in listed or host.lower() in listed:
+    if "*" in listed or name.lower() in listed:
         return
-    name = "<lan-name-or-ip>" if host in _WILDCARD_BINDS else host
+    if host in _WILDCARD_BINDS:
+        name = "<lan-name-or-ip>"
     typer.echo(
         f"NOTE: clients must use a host name listed in FINANLLM_ALLOWED_HOSTS "
         f"(now {json.dumps(allowed_hosts)}); add yours as a JSON list, e.g. "
