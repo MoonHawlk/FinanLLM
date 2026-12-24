@@ -234,6 +234,7 @@ def test_dash_default_allows_localhost_for_the_docker_healthcheck(tmp_path) -> N
         ("api.example.com", ["*.example.com"], True),
         ("example.com", ["*.example.com"], False),
         ("evilexample.com", ["*.example.com"], False),
+        ("evilexample.com", ["*example.com"], False),  # malformed wildcard fails closed
         ("evil.example", ["localhost"], False),
         ("", ["localhost"], False),
         (None, ["localhost"], False),

@@ -71,7 +71,8 @@ def host_allowed(header: str | None, allowed_hosts: Sequence[str]) -> bool:
     """Whether a Host header names an allowed host (DNS-rebinding guard for the dashboard).
 
     Same rules as Starlette's TrustedHostMiddleware on the API: the port is ignored, the match
-    is case-insensitive, `*` allows any host, `*.example.com` allows its subdomains, and IPv6
+    is case-insensitive, `*` allows any host, `*.example.com` allows its subdomains (any
+    other wildcard matches nothing; Starlette refuses it at startup), and IPv6
     literals keep their brackets (`[::1]`). A missing or malformed header is refused.
     """
     patterns = [p.lower() for p in allowed_hosts]
@@ -86,7 +87,7 @@ def host_allowed(header: str | None, allowed_hosts: Sequence[str]) -> bool:
         except ValueError:
             return False
     host = match["host"].lower()
-    return any(host == p or (p.startswith("*") and host.endswith(p[1:])) for p in patterns)
+    return any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in patterns)
 
 
 def resolve_theme(value: object, fallback: Theme) -> Theme:
