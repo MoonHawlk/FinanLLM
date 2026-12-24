@@ -3,6 +3,8 @@ name = "finanllm"
 version = "0.2.0"
 description = "LLM-assisted personal finance analytics with a ports-and-adapters architecture."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.7",
