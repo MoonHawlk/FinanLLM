@@ -1,11 +1,18 @@
 """OFX statement source (a file, or a directory of *.ofx files)."""
 
+import io
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from finanllm.domain import Transaction
+from finanllm.adapters.sources._mapping import clip_description
+from finanllm.domain import Transaction, check_amount, make_transaction_id
 from finanllm.errors import MissingExtraError, SourceError
+
+# ofxparse converts "[-3:BRT]" offsets to naive UTC, which moves a 22:30 purchase in
+# Brasília to the next day. Dropping the suffix keeps the bank's local calendar date.
+_TZ_SUFFIX = re.compile(rb"(<DT[A-Z]+>\s*\d{8,14}(?:\.\d+)?)\s*\[[^\]]*\]")
 
 
 def _load_ofxparse() -> Any:
@@ -16,11 +23,17 @@ def _load_ofxparse() -> Any:
     return ofxparse
 
 
+def _text(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
 class OfxSource:
-    def __init__(self, path: Path, encoding: str = "ISO-8859-1", name: str = "ofx") -> None:
+    """Reads OFX statements; ofxparse decodes the text using the header ``CHARSET``."""
+
+    def __init__(self, path: Path, name: str = "ofx") -> None:
         self.path = path
-        self.encoding = encoding
         self.name = name
+        self.skipped = 0
         self._ofxparse = _load_ofxparse()
 
     def _files(self) -> list[Path]:
@@ -30,20 +43,42 @@ class OfxSource:
             return [self.path]
         raise SourceError(f"OFX path not found: {self.path}")
 
+    def _to_transaction(self, account_id: str, item: Any) -> Transaction:
+        """Map one OFX item; raises ValueError (incl. pydantic) when it is unusable."""
+        if item.date is None or item.amount is None:
+            raise ValueError("OFX transaction without date or amount")
+        date = item.date.date()
+        amount = check_amount(item.amount)
+        kind = _text(getattr(item, "type", None))
+        description = _text(item.memo) or _text(item.payee) or (f"OFX {kind}" if kind else "")
+        # FITID is unique only within one account: namespace it by account and content,
+        # which stays idempotent when the same statement is imported again.
+        tx_id = make_transaction_id(
+            date, amount, f"ofx|{account_id}|{_text(item.id)}|{description}"
+        )
+        return Transaction(
+            id=tx_id,
+            date=date,
+            amount=amount,
+            description=clip_description(description),
+            source=self.name,
+        )
+
     def read(self) -> Iterator[Transaction]:
+        self.skipped = 0
         for file in self._files():
             try:
-                with file.open(encoding=self.encoding) as handle:
-                    ofx = self._ofxparse.OfxParser.parse(handle)
+                data = _TZ_SUFFIX.sub(rb"\1", file.read_bytes())
+                ofx = self._ofxparse.OfxParser.parse(io.BytesIO(data))
                 for account in ofx.accounts:
+                    account_id = _text(getattr(account, "account_id", None))
                     for item in account.statement.transactions:
-                        yield Transaction(
-                            id=str(item.id),
-                            date=item.date.date(),
-                            amount=item.amount,
-                            description=(item.memo or item.payee or ""),
-                            source=self.name,
-                        )
+                        try:
+                            tx = self._to_transaction(account_id, item)
+                        except (ValueError, TypeError, AttributeError):
+                            self.skipped += 1
+                            continue
+                        yield tx
             except SourceError:
                 raise
             except Exception as exc:  # ofxparse raises assorted types on malformed input
