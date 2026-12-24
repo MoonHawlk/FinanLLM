@@ -123,7 +123,9 @@ def make_classify_callback(
     the prediction cache.
     """
 
-    def classify(_clicks: int | None, text: str | None) -> dict[str, Any] | Any:
+    def classify(clicks: int | None, text: str | None) -> dict[str, Any] | Any:
+        if not clicks:  # only an explicit click may send text to the model
+            return no_update
         text = (text or "").strip()[: copy.CLASSIFIER_MAX_CHARS]
         if not text:
             return None
@@ -154,17 +156,19 @@ def _safe_cell(value: str) -> str:
     return f"'{value}" if value.startswith(_FORMULA_CHARS) else value
 
 
-def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
-    """CSV export of the filtered transactions (the single non-central callback)."""
+def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any] | Any]:
+    """CSV export of the filtered transactions (button -> download; no click, no download)."""
 
     def export(
-        _clicks: int | None,
+        clicks: int | None,
         start: str | None,
         end: str | None,
         categories: Sequence[str] | None,
         sources: Sequence[str] | None,
         text: str | None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | Any:
+        if not clicks:
+            return no_update
         view = ctx.insights.view(f.build_filter(start, end, categories, sources, text))
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")
@@ -187,16 +191,22 @@ def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
 def make_report_callback(
     ctx: AppContext, today: Callable[[], datetime.date] = datetime.date.today
 ) -> Callable[..., dict[str, Any] | Any]:
-    """PDF executive report of the filtered view, rendered with the print theme."""
+    """PDF executive report of the filtered view, rendered with the print theme.
+
+    The button is inserted by the page render, so Dash fires this callback on every render of
+    the Relatório page (`prevent_initial_call` does not cover it): only a real click downloads.
+    """
 
     def report(
-        _clicks: int | None,
+        clicks: int | None,
         start: str | None,
         end: str | None,
         categories: Sequence[str] | None,
         sources: Sequence[str] | None,
         text: str | None,
     ) -> dict[str, Any] | Any:
+        if not clicks:
+            return no_update
         flt = f.build_filter(start, end, categories, sources, text)
         try:
             content = build_report_pdf(ctx.insights.view(flt), flt)
@@ -346,6 +356,8 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         *_FILTER_STATES,
         prevent_initial_call=True,
     )(make_export_callback(ctx))
+    # prevent_initial_call does not cover inputs inserted by the page render (the report and
+    # classifier buttons); those callbacks guard on n_clicks themselves.
     app.callback(
         Output("report-download", "data"),
         Input(DOWNLOAD_BUTTON_ID, "n_clicks"),

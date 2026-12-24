@@ -296,3 +296,14 @@ def test_unknown_widget_in_page_fails_fast(ctx) -> None:
 def test_repo_toml_loads_and_builds(ctx) -> None:
     cfg = load_dashboard_config(Path(__file__).resolve().parents[2] / "dashboard.toml")
     assert create_dash_app(ctx, cfg) is not None
+
+
+@pytest.mark.parametrize("clicks", [None, 0])
+def test_classifier_without_a_click_sends_nothing(ctx, monkeypatch, clicks) -> None:
+    calls: list[object] = []
+    service = ctx.classification
+    monkeypatch.setattr(service, "classify_descriptions", lambda texts: calls.append(texts) or [])
+    monkeypatch.setattr(service, "is_cached", lambda text: calls.append(text) or False)
+    result = make_classify_callback(ctx)(clicks, "Pix CPF 123.456.789-09")
+    assert result is no_update
+    assert calls == []

@@ -162,3 +162,14 @@ def test_configured_theme_drives_index_and_widgets(ctx) -> None:
 def test_unknown_theme_fails_fast(ctx) -> None:
     with pytest.raises(ValueError, match="light"):
         create_dash_app(ctx, _config(["kpis"], theme="neon"))
+
+
+@pytest.mark.parametrize("clicks", [None, 0])
+def test_report_callback_without_a_click_is_a_no_op(ctx, clicks) -> None:
+    # prevent_initial_call does not cover a button inserted by the page render: guard n_clicks.
+    assert make_report_callback(ctx)(clicks, None, None, None, None, "") is no_update
+
+
+@pytest.mark.parametrize("clicks", [None, 0])
+def test_export_callback_without_a_click_is_a_no_op(ctx, clicks) -> None:
+    assert make_export_callback(ctx)(clicks, None, None, None, None, "") is no_update
