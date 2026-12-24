@@ -340,6 +340,38 @@
 - [ ] **Step 5: Manually verify**: `uv run finanllm dashboard` is not yet available, so run `uv run python -c "from finanllm.bootstrap import ...; app.run()"` and capture a screenshot to `docs/assets/dashboard.png` (use the `run` skill or a browser tool).
 - [ ] **Step 6: Commit** `feat(ui): modular Dash dashboard with widget registry`.
 
+### Task 14a: Presentation layer and design-token protocol (spec §14.1)
+
+**Files:**
+- Create: `src/finanllm/presentation/__init__.py`, `tokens.py`, `policies.py`, `viewmodels.py`, `presenters.py`, `themes/light.toml`, `themes/dark.toml`, `themes/print.toml`
+- Modify: `src/finanllm/ui/**` (widgets render view models with a `Theme`; `theme.py` and `formatting.py` move into `presentation`), `assets/style.css` (only `var(--role)`), `pyproject.toml` (import-linter: `finanllm.presentation` layer between `services` and `ui`/`reports`; package data for themes)
+- Test: `tests/unit/presentation/test_tokens.py`, `test_policies.py`, `test_presenters.py`, `tests/unit/ui/test_no_hex_literals.py`
+
+**Interfaces:**
+- `Theme` (frozen pydantic) with the roles of spec §14.1; `load_theme(name: str) -> Theme` (unknown name → `ValueError` listing themes; missing role → `ValueError` naming it); `available_themes() -> list[str]`; `theme_css(theme) -> str` (`:root[data-theme="<name>"] { --surface: ...; ... }`).
+- `policies.py`: `series_role_for(category: Category | str) -> str` (fixed slots, `"other"` for folded), `INCOME_ROLE = "series.1"`, `EXPENSE_ROLE = "series.2"`, `brl`, `pct`, `fmt_date`; `Theme.color(role: str) -> str` resolves `"series.N"`, `"good"`, etc.
+- `presenters.py`: `kpi_tiles(view) -> list[KpiTile]`, `monthly_chart(view) -> SeriesChart`, `category_bars(view) -> BarList`, `category_mix(view) -> SeriesChart`, `top_table(view, kind) -> TableModel`, `transactions_table(view) -> TableModel`, `report_model(view, filter) -> ReportModel`. View models hold Decimal money and role names only.
+
+- [ ] **Step 1: Write failing tests**: each theme loads and defines every role; dark theme series equal the dataviz dark column; `load_theme("neon")` raises listing themes; `series_role_for` is stable across filters; presenters on populated and empty views; no `#[0-9a-fA-F]{3,6}` literal in `src/finanllm/ui` or `src/finanllm/reports` Python/CSS files; rendering every widget with `light` and `dark` produces figures whose colors come from the chosen theme.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement**; existing UI tests keep passing (update imports). **Step 4: Run** full gate → PASS.
+- [ ] **Step 5: Commit** `refactor(ui): presentation layer with design-token themes and renderer-neutral view models`.
+
+### Task 14b: Multi-page dashboard and theme switch (spec §14.2)
+
+**Files:** Modify `src/finanllm/ui/app.py`, `config.py`, `dashboard.toml`; Create `src/finanllm/ui/pages.py`, `widgets/classifier_demo.py`, `widgets/report_preview.py`; Test `tests/integration/test_dash_pages.py`.
+
+**Interfaces:** `PageConfig(id, title, path, widgets)`; `DashboardConfig.pages: list[PageConfig]` (default: the six pages of spec §14.2 with `/`, `/categorias`, `/transacoes`, `/ao-vivo`, `/classificador`, `/relatorio`); nav bar with links; `dcc.Location` routing; one central callback renders the widgets of the current page from (pathname, filters, theme[, interval]); theme switch stored in `dcc.Store(storage_type="local")` and applied via `data-theme` on the root; classifier demo shows `redact(text)` and the prediction from `ctx.classifier`; unknown path → a 404 page with links.
+
+- [ ] Tests: each default path renders its widget ids; unknown path → 404 component; theme switch changes figure colors; classifier demo callback returns redacted text and a category for "Pix - Enviado - CPF 123.456.789-09"; filters persist across pages (store). Run → FAIL → implement → full gate PASS → re-capture `docs/assets/dashboard.png` (overview) and `docs/assets/dashboard-categorias.png` → commit `feat(ui): multi-page dashboard with theme switch and classifier demo`.
+
+### Task 14c: PDF executive report (spec §14.3)
+
+**Files:** Create `src/finanllm/reports/__init__.py`, `pdf.py`; Modify `src/finanllm/api/app.py` (`GET /report.pdf`), `src/finanllm/ui` (Relatório page download), `pyproject.toml` (extra `pdf = ["fpdf2"]`, import-linter: `finanllm.reports` consumer layer); Test `tests/unit/reports/test_pdf.py`, API test.
+
+**Interfaces:** `render_pdf(model: ReportModel, theme: Theme) -> bytes` (lazy `fpdf` import → `MissingExtraError("pdf", ...)`); A4, ≤ 2 pages, core fonts with latin-1-safe text (no glyphs outside latin-1: deltas use "+"/"-"); charts drawn with vector rectangles using theme roles.
+
+- [ ] Tests: output starts with `%PDF-`; page count 1–2; extracted text (fpdf2 can't read — use `pypdf` in dev group or check uncompressed content with `compress=False`) contains the period, "Receitas", the formatted income and the top expense category; empty view → valid PDF with "Sem dados"; API `GET /report.pdf` → 200 `application/pdf`; missing extra → `MissingExtraError`. Run → FAIL → implement → full gate PASS → save a sample to `docs/assets/report-sample.pdf` → commit `feat(reports): PDF executive report from the presentation layer`.
+
 ### Task 15: CLI
 
 **Files:**
@@ -390,30 +422,20 @@
 - Test: full suite
 
 **Interfaces:**
-- README sections: one-paragraph pitch; screenshot (`docs/assets/dashboard.png`); "What this demonstrates" (agents, integrations, architecture, agent-driven dev) linking to specs, plans and ADRs; architecture diagram (spec §6.1); Quickstart in 3 commands (`uv sync`, `uv run finanllm dashboard`, open URL); integrations table (source → doc link → extra); evaluation section; project layout; links to manual, roadmap and improvements report.
+- README sections: one-paragraph pitch; screenshot (`docs/assets/dashboard.png`); "What this demonstrates" (agents, integrations, architecture, agent-driven dev) linking to the manual sections (`docs/manual/index.html#patterns`, `#decisions`, `#architecture`); architecture diagram (spec §6.1); Quickstart in 3 commands (`uv sync`, `uv run finanllm dashboard`, open URL); integrations table (source → doc link → extra); evaluation section; project layout; links to the manual (`/manual` when the API runs; GitHub Pages later), SECURITY.md, roadmap and improvements sections; Docker quickstart (`docker compose up`); PDF report and multi-page dashboard screenshots.
 
 - [ ] **Step 1: Delete** the legacy files; `grep -r "dados_sinteticos\|classificador_llm\|streamlit" --include=*.py --include=*.toml` → no matches.
 - [ ] **Step 2: Write README.**
 - [ ] **Step 3: Run** the full gate: `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest` → all green.
 - [ ] **Step 4: Commit** `chore: remove legacy POC scripts; recruiter-facing README`.
 
-### Task 17: Operations manual and ADRs
+### Task 17: Interactive aviation-style manual (single HTML, spec §14.4)
 
-**Files:**
-- Create: `docs/manual/00-style-guide.md`, `01-system-description.md`, `02-normal-procedures.md`, `03-integration-procedures.md`, `04-abnormal-procedures.md`, `05-checklists.md`, `docs/manual/README.md`; `docs/adr/0001-dash-instead-of-react.md` … `0006-mcp-server-and-client.md`, `0007-open-source-first-and-data-minimization.md`, `docs/adr/template.md`
-- Create: `tests/docs/test_style.py`
+**Files:** Create `docs/manual/index.html` (self-contained; Mermaid pinned from a CDN with a no-JS fallback image or text), `src/finanllm/api` route `GET /manual` (serves the file) and pure `POST /redact` (`{"text": str ≤ 500}` → `{"redacted": str}`), `tests/docs/test_manual.py`. Do NOT create `docs/manual/*.md` or `docs/adr/*.md` (consolidated by author's decision).
 
-**Interfaces:**
-- Manual includes a practical section (in `01-system-description.md` or a dedicated `06-practical-guide.md`): main functions, adopted architecture, decisions taken (linking ADRs 0001–0007), security controls S1–S6 and the open-source-first provider order (spec §12).
-- Style guide = spec §6.10 rules, plus a glossary (Transaction, Source, Stream, Adapter, Port, Provider, Widget, Golden set) and a compliant and a non-compliant example for each rule.
-- Procedures use numbered steps with one imperative instruction each; WARNING/CAUTION/NOTE as blockquotes `> **WARNING:**` placed before the step. Every CLI command and env var named in the manual must exist (`Settings` fields, Typer commands).
-- ADR format: Status, Context, Decision, Consequences (positive/negative), Alternatives. ADR 0001 contains the debt table T1–T6 and the migration path from spec §7 verbatim in substance.
-- `tests/docs/test_style.py`: for every `docs/manual/0[2-5]*.md`, each numbered step line has ≤ 20 words; each `FINANLLM_*` token in docs is a field of `Settings`; each `finanllm <command>` in docs is a registered Typer command.
+Content (sections with stable ids): `system` (what it does, main functions table: function → entry point → command/route); `architecture` (Mermaid: layers diagram, data-flow diagram, deployment/Docker diagram; clicking a node opens a panel with responsibilities, files, patterns); `patterns` (table: pattern, where, problem solved, why chosen, trade-off — at least: Ports and Adapters, Composition Root/DI, Repository, Strategy (LLM providers, sources), Factory, Adapter/Anti-corruption mapping, Registry/Plugin (widgets), Presenter/View Model, Design tokens, Cache-aside, Contract tests, Test double (FakeLLM), Settings object (12-factor)); `procedures-normal`, `procedures-integration` (CSV, OFX, Databricks, MCP server in Claude Desktop/Code, MCP client, Kafka, HTTP push, Ollama, Claude opt-in, Docker), `procedures-abnormal` (symptom → cause → action); `checklists` (tickable, saved in localStorage, reset button); `demos` (Try it: health, summary, classify, redact — live against same-origin API, recorded fallback marked "recorded"); `decisions` (ADRs 0001–0008 as collapsible records: context, decision, consequences); `security` (S1–S6); `roadmap`; `improvements` (verified facts only: numbers from test runs and git). Style: ASD-STE100 — procedural steps imperative, ≤ 20 words, one action per step; WARNING/CAUTION/NOTE blocks styled distinctly; uses the same design tokens (light/dark).
 
-- [ ] **Step 1: Write the style test** → run → FAIL (no docs).
-- [ ] **Step 2: Write manual and ADRs.**
-- [ ] **Step 3: Run** `uv run pytest tests/docs -v` → PASS.
-- [ ] **Step 4: Commit** `docs: aviation-style operations manual and ADRs`.
+- [ ] Tests (`tests/docs/test_manual.py`, stdlib `html.parser`): all required section ids exist; every `<li>` inside `.procedure ol` has ≤ 20 words and starts with a verb from an allow-list or a capitalized imperative; every internal `href="#..."` resolves; every pattern row has non-empty "why" and "trade-off"; recorded demo payloads parse as JSON and match the API response schemas; `GET /manual` → 200 HTML; `POST /redact` redacts a CPF. Run → FAIL → write → PASS → open the page in headless Edge, screenshot to `docs/assets/manual.png`, look at it → commit `docs: interactive aviation-style operations manual`.
 
 ### Task 18a: Repository presentation (controller, after the branch is finished)
 
@@ -422,15 +444,6 @@ Outward-facing GitHub changes need the author's explicit confirmation before the
 - Add a `LICENSE` (author's choice) and badges (CI, Python version, license) to the README.
 - Report the current stargazers and contributors (read-only) in the final summary.
 
-### Task 18: Roadmap and improvements report
+### Task 18: Roadmap and improvements report — folded into Task 17
 
-**Files:**
-- Create: `docs/ROADMAP.md`, `docs/IMPROVEMENTS-REPORT.md`
-
-**Interfaces:**
-- ROADMAP: phases 2–5 from spec §8, each item with goal, approach-A/B relevance, and acceptance criteria; a dedicated "Approach A migration" section linking ADR 0001.
-- IMPROVEMENTS-REPORT: table mapping each diagnosis item D1–D11 to the change made, the evidence (test file, command, commit hash), and status. Then sections for coverage %, test count, lint/type/import gates, eval results for `fake` (and for Ollama/Claude only if actually run), scalability notes (Databricks, MCP, CSV, streaming, HTTP push), and known limitations. Only verified facts; numbers come from command output run at report time.
-
-- [ ] **Step 1: Run** the full gate plus `uv run pytest --cov=finanllm --cov-report=term` and `uv run finanllm eval --provider fake`; record the outputs.
-- [ ] **Step 2: Write** both documents from those outputs.
-- [ ] **Step 3: Commit** `docs: roadmap and verified improvements report`.
+By the author's decision (spec §14.4) the roadmap and the verified improvements report are sections `roadmap` and `improvements` of the single manual; no `docs/ROADMAP.md` or `docs/IMPROVEMENTS-REPORT.md`. Task 17 runs `uv run pytest --cov=finanllm`, the full gate and `uv run finanllm eval --provider fake` and writes only numbers from that output. The improvements section maps diagnosis items D1–D11 and author requests (§12–§14) to change, evidence (test/command/commit) and status.

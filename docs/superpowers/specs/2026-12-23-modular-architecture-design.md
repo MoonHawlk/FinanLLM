@@ -275,3 +275,23 @@ The operations manual (Task 17) must include a practical section: main functions
 - D1. The core install carries only what the domain, services, CSV source, CLI and Ollama client need. Every delivery layer and integration is an extra (`ofx`, `api`, `ui`, `mcp`, `databricks`, `kafka`, `anthropic`, `all`).
 - D2. Docker: one multi-stage `Dockerfile` with a target per delivery layer (`api`, `dashboard`, `mcp`), each installing only its extras; non-root runtime; `docker-compose.yml` with an optional `ollama` profile (open-source-first, §12).
 - D3. Repository presentation: description, topics, license and badges are updated to match the delivered project. GitHub settings change only after the author confirms the exact text.
+
+## 14. Addendum (2026-12-23, author's request): styling protocol, multi-page dashboard, PDF report, interactive manual
+
+### 14.1 Three explicit zones: back end, front end, policies
+- **Back end** = `domain`, `ports`, `services`, `adapters`, `api`, `mcp`. It produces data (`InsightsView`), never colors, fonts or labels.
+- **Policies** = new package `finanllm.presentation` (pure Python, no Dash, no Plotly, no PDF library):
+  - `tokens.py` — the **design-token protocol**: a frozen `Theme` with semantic roles only (`surface`, `page`, `ink_primary`, `ink_secondary`, `grid`, `axis`, `border`, `good`, `critical`, `warning`, `series` (8 ordered slots), `other`, `font_family`, `radius_px`, `space_px`). Themes are TOML files in `presentation/themes/` (`light`, `dark`, `print`); `load_theme(name)` validates that every role exists. Values come from the validated dataviz palette (light and dark columns).
+  - `policies.py` — the rules every renderer obeys: color policy (category → fixed series slot; income slot 1, expenses slot 2; folded categories → `other`), format policy (pt-BR money, percent, dates), accessibility policy (identity never by color alone: legends, glyphs, labels).
+  - `viewmodels.py` + `presenters.py` — renderer-neutral view models (`KpiTile`, `SeriesChart`, `BarList`, `TableModel`, `ReportModel`) built from `InsightsView`. Colors in view models are **role names**, never hex.
+- **Front end** = renderers that turn view models + a `Theme` into pixels: `finanllm.ui` (Dash/Plotly) and `finanllm.reports` (PDF). CSS is generated from the theme as custom properties; stylesheets use only `var(--role)`.
+- Rule: a new visual style = a new theme TOML; a new front end (React, approach A) = a new renderer over the same view models. Neither touches the back end. Import-linter enforces `services` ← `presentation` ← (`ui`, `reports`), and a test forbids hex color literals outside the theme files.
+
+### 14.2 Multi-page dashboard
+Pages are declared in `dashboard.toml` (`[[pages]]` with `id`, `title`, `path`, `widgets`). Default pages: **Visão geral**, **Categorias**, **Transações**, **Ao vivo**, **Classificador** (type a description → see the redacted text the model receives and the predicted category), **Relatório** (executive preview + PDF download). A global filter bar and a theme switch (light/dark) persist across pages.
+
+### 14.3 PDF executive report
+For management: one or two A4 pages — period and filters, KPI block with month-over-month change, monthly income vs expenses chart, top expense categories, top five expenses, and a data/method note. Built from `ReportModel` with the `print` theme, rendered with `fpdf2` (pure Python, extra `pdf`; charts drawn as vector shapes, so no headless browser). Available from the dashboard (Relatório page), the API (`GET /report.pdf` with the same filter params) and the CLI (`finanllm report`).
+
+### 14.4 Interactive aviation-style manual (author's decision: single HTML file)
+`docs/manual/index.html`, one self-contained page, also served by the API at `/manual` and publishable to GitHub Pages. It replaces the planned separate manual/ADR/roadmap/report Markdown files. Sections: system description; architecture (clickable Mermaid diagrams — click a block to open its responsibilities, files and patterns); **design patterns used and why** (pattern, where, problem solved, trade-off); normal, integration and abnormal procedures in ASD-STE100 style with WARNING/CAUTION/NOTE and checklists the reader can tick (saved in the browser); **live demos** ("Try it") that call the local API (`/health`, `/summary`, `/classify`, new pure `POST /redact`) and fall back to recorded responses when offline; decisions (ADRs 0001–0008); security controls; roadmap; improvements report. README.md and SECURITY.md stay as the GitHub entry points and link to the manual.
