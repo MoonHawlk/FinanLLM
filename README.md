@@ -30,7 +30,7 @@ flowchart LR
         S5[LLM: Ollama / Claude / fake]
     end
     subgraph Core["Back end"]
-        D[domain] --> P[ports] --> SV[services]
+        SV[services] -->|depends on| P[ports] -->|depends on| D[domain]
     end
     subgraph Pol["Policies (presentation)"]
         T[design tokens + themes]
@@ -43,10 +43,10 @@ flowchart LR
         F4[MCP server]
         F5[CLI]
     end
-    Sources -->|wired only by bootstrap| Core
-    Core --> Pol
-    Pol --> F1 & F2
-    Core --> F3 & F4
+    Sources -.->|wired only by bootstrap| Core
+    Pol -->|depends on| Core
+    F1 & F2 -->|depend on| Pol
+    F3 & F4 -->|depend on| Core
     F5 -.launches.-> F1 & F2 & F3 & F4
 ```
 
@@ -56,9 +56,11 @@ Only `bootstrap` imports adapters. Front ends never do.
 
 1. Install uv from <https://docs.astral.sh/uv/>.
 2. Clone the repository and enter the folder.
-3. Run `uv sync --all-extras`.
+3. Run `uv sync --extra ui --extra pdf`.
 4. Run `uv run finanllm dashboard`.
 5. Open <http://127.0.0.1:8050> in a browser.
+
+`uv sync --all-extras` installs everything (about 307 MB).
 
 The default source is the bundled sample CSV and the default provider is the offline `fake` classifier. No network is needed. Run `uv run finanllm --help` for all commands: `ingest`, `classify`, `eval`, `dashboard`, `api`, `mcp`, `report`, `stream-demo`.
 
@@ -66,12 +68,12 @@ The default source is the bundled sample CSV and the default provider is the off
 
 The core installs `pydantic`, `pydantic-settings`, `typer` and `httpx`. Add extras per use: `ofx`, `api`, `ui`, `mcp`, `pdf`, `databricks`, `kafka`, `anthropic`, or `all`.
 
-| Install | Packages | Size |
+| Docker image extras | Packages | Size |
 |---|---:|---:|
 | core | 22 | 20 MB |
-| `api` | 35 | 63 MB |
-| `mcp` | 48 | 64 MB |
-| dashboard (`ui` + `pdf`) | 52 | 146 MB |
+| `api` + `pdf` + `ofx` | 35 | 63 MB |
+| `mcp` + `ofx` | 48 | 64 MB |
+| `ui` + `pdf` + `ofx` (dashboard) | 52 | 146 MB |
 | `all` | 89 | 307 MB |
 
 Measured with uv on 2026-12-23.
@@ -132,7 +134,7 @@ Run the same command with `--provider ollama` to compare a real model.
 
 ## Tests
 
-`uv run pytest`: 515 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on inner layers) and import-linter.
+`uv run pytest`: 515 tests passing, 98% line coverage (run 2026-12-23). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -153,7 +155,7 @@ src/finanllm/
 
 ## Documentation
 
-- Interactive manual: `docs/manual/index.html` (served at `/manual` when the API runs). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements).
+- Interactive manual: `docs/manual/index.html` (served at `/manual` by `finanllm api`). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements).
 - [SECURITY.md](SECURITY.md)
 - [AGENTS.md](AGENTS.md): guide for coding agents
 - [Design spec](docs/superpowers/specs/2026-12-23-modular-architecture-design.md) and [plan](docs/superpowers/plans/2026-12-23-modular-architecture.md)
