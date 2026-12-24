@@ -1,15 +1,42 @@
 # FinanLLM dashboard: title, theme (a TOML in finanllm/presentation/themes), refresh interval
-# (streams only) and widget order.
+# (streams only) and pages. Each page lists widget ids; titles are pt-BR display names.
+# A file with only a top-level `widgets = [...]` list still works (one page at "/").
 title = "FinanLLM"
 theme = "light"
 refresh_ms = 5000
-widgets = [
-  "kpis",
-  "monthly_trend",
-  "expenses_by_category",
-  "category_mix",
-  "top_income",
-  "top_expenses",
-  "transactions_table",
-  "live_feed",
-]
+
+[[pages]]
+id = "overview"
+title = "Visão geral"
+path = "/"
+widgets = ["kpis", "monthly_trend"]
+
+[[pages]]
+id = "categories"
+title = "Categorias"
+path = "/categorias"
+widgets = ["expenses_by_category", "category_mix"]
+
+[[pages]]
+id = "transactions"
+title = "Transações"
+path = "/transacoes"
+widgets = ["top_income", "top_expenses", "transactions_table"]
+
+[[pages]]
+id = "live"
+title = "Ao vivo"
+path = "/ao-vivo"
+widgets = ["live_feed", "kpis"]
+
+[[pages]]
+id = "classifier"
+title = "Classificador"
+path = "/classificador"
+widgets = ["classifier_demo"]
+
+[[pages]]
+id = "report"
+title = "Relatório"
+path = "/relatorio"
+widgets = ["report_preview"]

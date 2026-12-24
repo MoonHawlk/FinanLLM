@@ -82,8 +82,9 @@ def table_header(theme: Theme) -> dict[str, str]:
 
 
 def table_cell(theme: Theme, **extra: Any) -> dict[str, Any]:
-    """Base DataTable cell: theme font, primary ink on the surface plane."""
+    """Base DataTable cell: theme font, primary ink on the surface plane, `grid` hairlines."""
     return {
+        "border": f"1px solid {theme.grid}",
         "fontFamily": theme.font_family,
         "color": theme.ink_primary,
         "backgroundColor": theme.surface,

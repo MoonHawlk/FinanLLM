@@ -1,4 +1,4 @@
-"""User-facing copy (pt-BR) shared by every renderer: section titles keyed by widget id."""
+"""User-facing copy (pt-BR) shared by every renderer: titles, page names and demo texts."""
 
 TITLES: dict[str, str] = {
     "kpis": "Indicadores",
@@ -9,4 +9,43 @@ TITLES: dict[str, str] = {
     "top_expenses": "Maiores despesas",
     "transactions_table": "Transações",
     "live_feed": "Últimas transações",
+    "classifier_demo": "Classificar uma descrição",
+    "report_preview": "Resumo executivo",
 }
+
+# Page titles keyed by page id (the default pages of `dashboard.toml`).
+PAGE_TITLES: dict[str, str] = {
+    "overview": "Visão geral",
+    "categories": "Categorias",
+    "transactions": "Transações",
+    "live": "Ao vivo",
+    "classifier": "Classificador",
+    "report": "Relatório",
+}
+
+# Theme names shown in the theme switch; themes without a label (e.g. print) are not offered.
+THEME_LABELS: dict[str, str] = {"light": "Claro", "dark": "Escuro"}
+THEME_SWITCH_LABEL = "Tema"
+NAV_LABEL = "Páginas"
+EXPORT_CSV_LABEL = "Exportar CSV"
+
+NOT_FOUND_TITLE = "Página não encontrada"
+NOT_FOUND_HINT = "O endereço não existe. Escolha uma das páginas abaixo."
+
+CLASSIFIER_MAX_CHARS = 500
+CLASSIFIER_PLACEHOLDER = "Ex.: Pix - Enviado - Fulano de Tal - CPF 123.456.789-09"
+CLASSIFIER_BUTTON = "Classificar"
+CLASSIFIER_HINT = "Digite a descrição de uma transação e clique em Classificar."
+CLASSIFIER_SENT_LABEL = "Texto enviado ao modelo"
+CLASSIFIER_CATEGORY_LABEL = "Categoria prevista"
+CLASSIFIER_CONFIDENCE_LABEL = "Confiança"
+CLASSIFIER_PRIVACY_NOTE = (
+    "Dados pessoais (CPF, CNPJ, e-mail, cartão, telefone) são mascarados antes de qualquer envio."
+)
+
+REPORT_PERIOD_LABEL = "Período"
+REPORT_FILTERS_LABEL = "Filtros"
+REPORT_CATEGORIES_LABEL = "Maiores categorias de despesa"
+REPORT_EXPENSES_LABEL = "Cinco maiores despesas"
+REPORT_DOWNLOAD_LABEL = "Baixar PDF"
+REPORT_DOWNLOAD_SOON = "Download em PDF disponível em breve."

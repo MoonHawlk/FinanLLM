@@ -61,7 +61,7 @@ class TransactionsTable(Widget):
             persistence_type="session",
             persisted_props=["sort_by", "page_current"],
             style_header=table_header(theme),
-            style_cell=table_cell(theme, borderBottom=f"1px solid {theme.grid}"),
+            style_cell=table_cell(theme),
             style_cell_conditional=column_styles(model.columns),
             # Native sort reorders rows client-side, so the per-cell roles are expressed as
             # sign queries built from the same `SIGN_ROLES` policy (the amount also shows a sign).

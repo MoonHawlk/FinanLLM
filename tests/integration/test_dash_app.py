@@ -7,8 +7,9 @@ from finanllm.config import Settings
 from finanllm.domain import Category
 from finanllm.presentation.tokens import load_theme
 from finanllm.ui.app import create_dash_app, make_export_callback, make_update_callback
-from finanllm.ui.config import DashboardConfig
-from finanllm.ui.widgets import available_widgets, get_widgets
+from finanllm.ui.config import DashboardConfig, PageConfig
+from finanllm.ui.pages import build_pages
+from finanllm.ui.widgets import available_widgets
 
 CSV = Path(__file__).resolve().parents[1] / "fixtures" / "api_small.csv"
 
@@ -28,6 +29,14 @@ def ctx(tmp_path):
     return context
 
 
+def _config(widgets: list[str], **kwargs) -> DashboardConfig:
+    return DashboardConfig(pages=[PageConfig("home", "Início", "/", widgets)], **kwargs)
+
+
+def _pages(widgets: list[str]):
+    return build_pages([PageConfig("home", "Início", "/", widgets)], streaming=False)
+
+
 def _ids(component, found=None):
     found = found if found is not None else set()
     cid = getattr(component, "id", None)
@@ -40,29 +49,29 @@ def _ids(component, found=None):
     return found
 
 
-def test_layout_contains_widget_containers(ctx) -> None:
-    app = create_dash_app(ctx, DashboardConfig(widgets=available_widgets()))
+def test_layout_contains_shell(ctx) -> None:
+    app = create_dash_app(ctx, _config(available_widgets()))
     ids = _ids(app.layout())
-    assert "widget-kpis" in ids
-    assert {f"widget-{w}" for w in available_widgets()} <= ids
+    assert {"url", "theme", "theme-switch", "nav", "page-content", "export-button"} <= ids
+    assert {"filter-start", "filter-end", "filter-categories", "filter-sources"} <= ids
 
 
 def test_interval_only_for_streams(ctx) -> None:
-    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"]))
+    app = create_dash_app(ctx, _config(["kpis"]))
     assert "refresh" not in _ids(app.layout())
 
 
-def test_central_callback_returns_one_child_per_widget(ctx) -> None:
-    widgets = get_widgets(available_widgets())
-    update = make_update_callback(ctx, widgets, load_theme("light"))
-    children = update(None, None, [Category.MORADIA.value], None, "", 0)
-    assert len(children) == len(widgets)
+def test_central_callback_returns_one_card_per_widget(ctx) -> None:
+    pages = _pages(available_widgets())
+    update = make_update_callback(ctx, pages, load_theme("light"))
+    children = update("/", None, None, [Category.MORADIA.value], None, "", "light", 0)
+    assert len(children) == len(pages[0].widgets)
 
 
 def test_callback_with_no_matches_still_returns_children(ctx) -> None:
-    widgets = get_widgets(available_widgets())
-    update = make_update_callback(ctx, widgets, load_theme("light"))
-    assert len(update("2099-01", None, None, None, "", 0)) == len(widgets)
+    pages = _pages(available_widgets())
+    update = make_update_callback(ctx, pages, load_theme("light"))
+    assert len(update("/", "2099-01", None, None, None, "", "light", 0)) == len(pages[0].widgets)
 
 
 def test_export_callback_returns_filtered_csv(ctx) -> None:
@@ -74,7 +83,7 @@ def test_export_callback_returns_filtered_csv(ctx) -> None:
 
 
 def test_export_callback_has_one_input_and_five_states(ctx) -> None:
-    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"]))
+    app = create_dash_app(ctx, _config(["kpis"]))
     entry = app.callback_map["export-download.data"]
     assert [i["id"] for i in entry["inputs"]] == ["export-button"]
     assert [s["id"] for s in entry["state"]] == [
@@ -88,32 +97,33 @@ def test_export_callback_has_one_input_and_five_states(ctx) -> None:
 
 def test_stream_mode_adds_interval_to_central_callback(tmp_path) -> None:
     stream_ctx = build_context(Settings(source="simulated", cache_path=tmp_path / "c.json"))
-    app = create_dash_app(stream_ctx, DashboardConfig(widgets=["kpis"]))
-    entry = app.callback_map["..widget-kpis.children.."]
+    app = create_dash_app(stream_ctx, _config(["kpis"]))
+    entry = app.callback_map["page-content.children"]
     assert ("refresh", "n_intervals") in [(i["id"], i["property"]) for i in entry["inputs"]]
     assert "refresh" in _ids(app.layout())
 
 
 def test_unknown_category_values_are_ignored(ctx) -> None:
-    update = make_update_callback(ctx, get_widgets(["kpis"]), load_theme("light"))
-    assert len(update(None, None, ["not-a-category"], None, "", 0)) == 1
+    update = make_update_callback(ctx, _pages(["kpis"]), load_theme("light"))
+    assert len(update("/", None, None, ["not-a-category"], None, "", "light", 0)) == 1
 
 
 def test_index_injects_theme_custom_properties(ctx) -> None:
-    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"]))
+    app = create_dash_app(ctx, _config(["kpis"]))
     assert '<html data-theme="light">' in app.index_string
     assert ':root[data-theme="light"]' in app.index_string
     assert "--surface: #ffffff;" in app.index_string
+    assert ':root[data-theme="dark"]' in app.index_string  # every theme is injected
     for placeholder in ("{%app_entry%}", "{%config%}", "{%scripts%}", "{%renderer%}", "{%css%}"):
         assert placeholder in app.index_string
 
 
 def test_configured_theme_drives_index_and_widgets(ctx) -> None:
-    app = create_dash_app(ctx, DashboardConfig(widgets=["kpis"], theme="dark"))
+    app = create_dash_app(ctx, _config(["kpis"], theme="dark"))
     assert '<html data-theme="dark">' in app.index_string
     assert "--surface: #191919;" in app.index_string
 
 
 def test_unknown_theme_fails_fast(ctx) -> None:
     with pytest.raises(ValueError, match="light"):
-        create_dash_app(ctx, DashboardConfig(widgets=["kpis"], theme="neon"))
+        create_dash_app(ctx, _config(["kpis"], theme="neon"))

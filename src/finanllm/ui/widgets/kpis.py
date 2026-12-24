@@ -13,7 +13,7 @@ from finanllm.ui.widgets.base import Widget, empty_state
 from finanllm.ui.widgets.registry import register
 
 
-def _tile(tile: KpiTile, theme: Theme) -> Component:
+def kpi_tile(tile: KpiTile, theme: Theme) -> Component:
     # The renderer adds the direction glyph, so color is never the only signal.
     delta = (
         html.Div(
@@ -44,4 +44,4 @@ class Kpis(Widget):
         tiles = kpi_tiles(view)
         if not tiles:
             return empty_state()
-        return html.Div([_tile(t, theme) for t in tiles], className="tiles")
+        return html.Div([kpi_tile(t, theme) for t in tiles], className="tiles")

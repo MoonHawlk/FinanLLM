@@ -1,8 +1,8 @@
-"""Dash app factory: header, filter bar, widget grid, one central callback.
+"""Dash app factory: shell (header, nav, filters), routed pages, one central callback.
 
-The configured theme is injected as CSS custom properties (`theme_css`) on
+Every bundled theme is injected as CSS custom properties (`theme_css`), scoped by
 `<html data-theme="...">`; `assets/style.css` uses only `var(--role)`, and widgets receive
-the same `Theme` for Plotly/DataTable colors.
+the theme chosen in the browser (a `dcc.Store`) for Plotly/DataTable colors.
 """
 
 import csv
@@ -17,11 +17,12 @@ from dash.development.base_component import Component
 
 from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
-from finanllm.presentation.tokens import Theme, load_theme, theme_css
+from finanllm.presentation import copy
+from finanllm.presentation.tokens import Theme, available_themes, load_theme, theme_css
 from finanllm.ui import filters as f
-from finanllm.ui.config import DashboardConfig
-from finanllm.ui.widgets import Widget, get_widgets
-from finanllm.ui.widgets.base import SPANS
+from finanllm.ui.config import DashboardConfig, validate_pages
+from finanllm.ui.pages import Page, build_pages, card, find_page, nav_links, not_found
+from finanllm.ui.widgets.classifier_demo import BUTTON_ID, INPUT_ID, RESULT_ID, render_result
 
 _ASSETS = Path(__file__).parent / "assets"
 _FILTER_INPUTS = [
@@ -35,23 +36,58 @@ _FILTER_STATES = [State(i.component_id, i.component_property) for i in _FILTER_I
 _FORMULA_CHARS = ("=", "+", "-", "@", "\t", "\r")
 
 
+def resolve_theme(value: object, fallback: Theme) -> Theme:
+    """The theme named by the browser's store; anything unknown falls back to the config theme."""
+    if isinstance(value, str) and value in available_themes():
+        return load_theme(value)
+    return fallback
+
+
 def make_update_callback(
-    ctx: AppContext, widgets: Sequence[Widget], theme: Theme
+    ctx: AppContext, pages: Sequence[Page], fallback: Theme
 ) -> Callable[..., list[Component]]:
-    """The central callback: filters (+ interval tick) -> one rendered child per widget."""
+    """The central callback: (pathname, filters, theme[, tick]) -> the current page's cards."""
 
     def update(
+        pathname: str | None,
         start: str | None,
         end: str | None,
         categories: Sequence[str] | None,
         sources: Sequence[str] | None,
         text: str | None,
+        theme_name: str | None = None,
         _tick: int | None = None,
     ) -> list[Component]:
+        page = find_page(pages, pathname)
+        if page is None:
+            return not_found(pages)
+        theme = resolve_theme(theme_name, fallback)
         view = ctx.insights.view(f.build_filter(start, end, categories, sources, text))
-        return [w.render(view, theme) for w in widgets]
+        return [card(w, w.render(view, theme)) for w in page.widgets]
 
     return update
+
+
+def make_nav_callback(pages: Sequence[Page]) -> Callable[[str | None], list[Component]]:
+    """Marks the active page link (kept separate so the central callback stays about data)."""
+
+    def nav(pathname: str | None) -> list[Component]:
+        return nav_links(pages, pathname)
+
+    return nav
+
+
+def make_classify_callback(ctx: AppContext) -> Callable[[int | None, str | None], Component]:
+    """Classifier demo: button -> result panel (documented exception to the central callback)."""
+
+    def classify(_clicks: int | None, text: str | None) -> Component:
+        text = (text or "").strip()[: copy.CLASSIFIER_MAX_CHARS]
+        if not text:
+            return render_result(None, None)
+        (prediction,) = ctx.classification.classify_descriptions([text])
+        return render_result(text, prediction)
+
+    return classify
 
 
 def _safe_cell(value: str) -> str:
@@ -89,61 +125,109 @@ def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
     return export
 
 
-def index_string(theme: Theme) -> str:
-    """Dash's default page with the theme's custom properties and `data-theme` on `<html>`."""
+def index_string(default: Theme) -> str:
+    """Dash's default page with every theme's custom properties and `data-theme` on `<html>`.
+
+    All themes are injected, each scoped by `:root[data-theme="<name>"]`, so the theme switch
+    only changes the attribute (no reload, no new CSS).
+    """
+    css = "".join(theme_css(load_theme(name)) for name in available_themes())
     # Concatenation, not str.format: CSS braces would collide with format fields.
     return (
-        '<!DOCTYPE html>\n<html data-theme="' + theme.name + '">\n<head>\n'
+        '<!DOCTYPE html>\n<html data-theme="' + default.name + '">\n<head>\n'
         "{%metas%}\n<title>{%title%}</title>\n{%favicon%}\n"
-        "<style>\n" + theme_css(theme) + "</style>\n{%css%}\n</head>\n<body>\n"
+        "<style>\n" + css + "</style>\n{%css%}\n</head>\n<body>\n"
         "{%app_entry%}\n<footer>\n{%config%}\n{%scripts%}\n{%renderer%}\n</footer>\n"
         "</body>\n</html>\n"
     )
 
 
-def _card(widget: Widget) -> Component:
-    return html.Section(
-        [
-            html.H3(widget.title, className="card-title"),
-            html.Div(id=f"widget-{widget.id}", className="card-body"),
-        ],
-        className=f"card span-{SPANS[widget.size]}",
-    )
+_THEME_JS = """
+function(value) {
+    document.documentElement.dataset.theme = value;
+    return value;
+}
+"""
 
 
 def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
-    """Build the app. Unknown widget id or theme name -> ValueError."""
-    theme = load_theme(config.theme)
-    widgets = get_widgets(config.widgets)
+    """Build the app. Unknown widget id or theme name -> ValueError.
+
+    Callbacks (the architecture rule is one central callback; the rest are documented
+    exceptions):
+
+    - central: `update` renders the cards of the current page from (pathname, filters, theme
+      [, interval]); every widget is a pure function of the view and the theme;
+    - exception 1: CSV export (button -> download of the filtered rows);
+    - exception 2: classifier demo (button -> result panel);
+    - exception 3: clientside theme switch (radio -> `theme` store + `<html data-theme>`),
+      presentation-only, no server round trip;
+    - navigation: a tiny callback marks the active nav link from the pathname.
+    """
+    fallback = load_theme(config.theme)
+    validate_pages(config.pages)
     streaming = ctx.settings.source in STREAM_SOURCES
-    for w in widgets:
-        w.bind(streaming=streaming)
+    pages = build_pages(config.pages, streaming=streaming)
+    switchable = [t for t in copy.THEME_LABELS if t in available_themes()]
 
     app = Dash(
         __name__,
         assets_folder=str(_ASSETS),
         title=config.title,
         update_title=None,
+        # Widgets (and the classifier/report controls inside them) are rendered per page.
+        suppress_callback_exceptions=True,
     )
-    app.index_string = index_string(theme)
+    app.index_string = index_string(fallback)
 
-    # Stream mode re-renders every widget on each tick; the transactions table keeps the
+    # Stream mode re-renders the page on each tick; the transactions table keeps the
     # user's sort/page via persistence, but the full payload is still resent (known cost).
     def layout() -> Component:
         # Evaluated per page load, so filter options include data ingested since startup.
         # Limitation: options do not refresh on interval ticks, only on reload.
         options = ctx.insights.view()
+        nav_attrs: dict[str, Any] = {"aria-label": copy.NAV_LABEL}
         return html.Div(
             [
+                dcc.Location(id="url", refresh=False),
+                dcc.Store(id="theme", storage_type="local", data=config.theme),
                 html.Header(
                     [
                         html.H1(config.title, className="app-title"),
-                        html.Button("Exportar CSV", id="export-button", className="button"),
+                        html.Div(
+                            [
+                                html.Div(
+                                    [
+                                        html.Span(
+                                            copy.THEME_SWITCH_LABEL, className="filter-label"
+                                        ),
+                                        dcc.RadioItems(
+                                            id="theme-switch",
+                                            options=[
+                                                {"label": copy.THEME_LABELS[t], "value": t}
+                                                for t in switchable
+                                            ],
+                                            value=config.theme,
+                                            inline=True,
+                                            className="theme-switch",
+                                            persistence=True,
+                                            persistence_type="local",
+                                        ),
+                                    ],
+                                    className="theme-switch-group",
+                                ),
+                                html.Button(
+                                    copy.EXPORT_CSV_LABEL, id="export-button", className="button"
+                                ),
+                            ],
+                            className="header-actions",
+                        ),
                     ],
                     className="app-header",
                 ),
+                html.Nav(html.Ul(id="nav", className="nav"), **nav_attrs),
                 f.filter_bar(options),
-                html.Main([_card(w) for w in widgets], className="grid"),
+                html.Main(id="page-content", className="grid"),
                 dcc.Download(id="export-download"),
                 *([dcc.Interval(id="refresh", interval=config.refresh_ms)] if streaming else []),
             ],
@@ -152,16 +236,24 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
 
     app.layout = layout
 
-    inputs = list(_FILTER_INPUTS)
+    inputs = [Input("url", "pathname"), *_FILTER_INPUTS, Input("theme", "data")]
     if streaming:
         inputs.append(Input("refresh", "n_intervals"))
-    app.callback([Output(f"widget-{w.id}", "children") for w in widgets], inputs)(
-        make_update_callback(ctx, widgets, theme)
+    app.callback(Output("page-content", "children"), inputs)(
+        make_update_callback(ctx, pages, fallback)
     )
+    app.callback(Output("nav", "children"), Input("url", "pathname"))(make_nav_callback(pages))
+    app.clientside_callback(_THEME_JS, Output("theme", "data"), Input("theme-switch", "value"))
     app.callback(
         Output("export-download", "data"),
         Input("export-button", "n_clicks"),
         *_FILTER_STATES,
         prevent_initial_call=True,
     )(make_export_callback(ctx))
+    app.callback(
+        Output(RESULT_ID, "children"),
+        Input(BUTTON_ID, "n_clicks"),
+        State(INPUT_ID, "value"),
+        prevent_initial_call=True,
+    )(make_classify_callback(ctx))
     return app

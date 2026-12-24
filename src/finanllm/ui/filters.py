@@ -1,12 +1,17 @@
 """Filter bar and the mapping from its raw values to a `TransactionFilter`."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from dash import dcc, html
 from dash.development.base_component import Component
 
 from finanllm.domain import Category, TransactionFilter
 from finanllm.services import InsightsView
+
+# Filters live in the shared shell and persist for the browser session, so they survive
+# navigation between pages and reloads.
+_PERSIST: dict[str, Any] = {"persistence": True, "persistence_type": "session"}
 
 START = "filter-start"
 END = "filter-end"
@@ -43,8 +48,8 @@ def filter_bar(options: InsightsView) -> Component:
     months = [{"label": m, "value": m} for m in options.available_months]
     return html.Div(
         [
-            _field("Mês inicial", dcc.Dropdown(months, id=START, placeholder="Todos")),
-            _field("Mês final", dcc.Dropdown(months, id=END, placeholder="Todos")),
+            _field("Mês inicial", dcc.Dropdown(months, id=START, placeholder="Todos", **_PERSIST)),
+            _field("Mês final", dcc.Dropdown(months, id=END, placeholder="Todos", **_PERSIST)),
             _field(
                 "Categorias",
                 dcc.Dropdown(
@@ -52,12 +57,17 @@ def filter_bar(options: InsightsView) -> Component:
                     id=CATEGORIES,
                     multi=True,
                     placeholder="Todas",
+                    **_PERSIST,
                 ),
             ),
             _field(
                 "Fontes",
                 dcc.Dropdown(
-                    options.available_sources, id=SOURCES, multi=True, placeholder="Todas"
+                    options.available_sources,
+                    id=SOURCES,
+                    multi=True,
+                    placeholder="Todas",
+                    **_PERSIST,
                 ),
             ),
             _field(
@@ -68,6 +78,7 @@ def filter_bar(options: InsightsView) -> Component:
                     debounce=True,
                     placeholder="Ex.: mercado",
                     className="text-input",
+                    **_PERSIST,
                 ),
             ),
         ],

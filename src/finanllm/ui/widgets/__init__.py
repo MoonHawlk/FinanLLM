@@ -2,10 +2,12 @@
 
 from finanllm.ui.widgets import (  # noqa: F401  (imported for registration)
     category_mix,
+    classifier_demo,
     expenses_by_category,
     kpis,
     live_feed,
     monthly_trend,
+    report_preview,
     top_lists,
     transactions_table,
 )

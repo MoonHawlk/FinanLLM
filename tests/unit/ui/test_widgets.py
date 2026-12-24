@@ -82,8 +82,8 @@ def test_every_widget_renders_populated_and_empty(widget_id, populated, empty) -
 @pytest.mark.parametrize("widget_id", available_widgets())
 def test_empty_view_shows_empty_state(widget_id, empty) -> None:
     (widget,) = get_widgets([widget_id])
-    if widget_id == "live_feed":
-        return  # empty copy depends on the source; covered separately
+    if widget_id in {"live_feed", "classifier_demo"}:
+        return  # copy depends on the source / input, not on the data; covered separately
     assert "Sem dados" in _text(widget.render(empty, LIGHT))
 
 
@@ -233,6 +233,8 @@ def _palette(theme: Theme) -> set[str]:
 @pytest.mark.parametrize("theme", [LIGHT, DARK], ids=["light", "dark"])
 @pytest.mark.parametrize("widget_id", available_widgets())
 def test_widget_colors_come_from_the_theme(widget_id, theme, populated) -> None:  # type: ignore[no-untyped-def]
+    if widget_id == "classifier_demo":
+        pytest.skip("controls only: it emits no colors")
     (w,) = get_widgets([widget_id])
     w.bind(streaming=True)
     used = _colors(w.render(populated, theme))
