@@ -12,7 +12,9 @@ from finanllm.errors import MissingExtraError, SourceError
 
 # ofxparse converts "[-3:BRT]" offsets to naive UTC, which moves a 22:30 purchase in
 # Brasília to the next day. Dropping the suffix keeps the bank's local calendar date.
-_TZ_SUFFIX = re.compile(rb"(<DT[A-Z]+>\s*\d{8,14}(?:\.\d+)?)\s*\[[^\]]*\]")
+# The bracket body is bounded and stops at a line break or tag, so an unclosed "[" in a
+# malformed file cannot make every DT tag rescan to the end of the file.
+_TZ_SUFFIX = re.compile(rb"(<DT[A-Z]+>\s*\d{8,14}(?:\.\d+)?)\s*\[[^\]\r\n<]{0,32}\]")
 
 
 def _load_ofxparse() -> Any:

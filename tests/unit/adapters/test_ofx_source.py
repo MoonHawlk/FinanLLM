@@ -159,3 +159,27 @@ def test_invalid_transaction_is_skipped_and_counted_not_fatal(tmp_path: Path) ->
 def test_accented_text_decodes_from_the_header_charset(tmp_path: Path) -> None:
     path = _write(tmp_path, _account("1", _stmttrn("D1", "20240510", "-5.00", "Farmácia São João")))
     assert [tx.description for tx in OfxSource(path).read()] == ["Farmácia São João"]
+
+
+def test_tz_suffix_strip_is_linear_on_unclosed_brackets() -> None:
+    import time
+
+    from finanllm.adapters.sources.ofx_source import _TZ_SUFFIX
+
+    chunk = b"<DTPOSTED>20240531223000 [-3:BRT\n"
+    hostile = chunk * (500_000 // len(chunk))
+    start = time.perf_counter()
+    _TZ_SUFFIX.sub(rb"\1", hostile)
+    assert time.perf_counter() - start < 0.5
+
+
+def test_tz_suffix_strip_is_linear_on_one_unclosed_bracket() -> None:
+    import time
+
+    from finanllm.adapters.sources.ofx_source import _TZ_SUFFIX
+
+    chunk = b"<DTPOSTED>20240531223000["
+    hostile = chunk * (500_000 // len(chunk))
+    start = time.perf_counter()
+    _TZ_SUFFIX.sub(rb"\1", hostile)
+    assert time.perf_counter() - start < 0.5

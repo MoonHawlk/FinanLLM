@@ -128,3 +128,36 @@ def test_id_is_derived_from_the_full_description_before_clipping() -> None:
     a, b = (row_to_transaction(r, CsvColumns(id=None), "s") for r in rows)
     assert a.description == b.description
     assert a.id != b.id
+
+
+def test_literal_hash_n_description_does_not_collide_with_a_duplicate() -> None:
+    rows = [
+        {"Data": "2024-05-01", "Valor": "-15.90", "Descrição": "UBER *TRIP"},
+        {"Data": "2024-05-01", "Valor": "-15.90", "Descrição": "UBER *TRIP"},
+        {"Data": "2024-05-01", "Valor": "-15.90", "Descrição": "UBER *TRIP#2"},
+    ]
+    ids = IdDisambiguator()
+    got = [row_to_transaction(r, CsvColumns(id=None), "s", ids=ids).id for r in rows]
+    assert len(set(got)) == 3  # all three rows are kept
+
+
+def test_first_occurrence_keeps_the_plain_derived_id_and_all_ids_are_16_hex() -> None:
+    import re
+
+    row = {"Data": "2024-05-01", "Valor": "-15.90", "Descrição": "UBER *TRIP"}
+    ids = IdDisambiguator()
+    got = [row_to_transaction(row, CsvColumns(id=None), "s", ids=ids).id for _ in range(3)]
+    assert got[0] == row_to_transaction(row, CsvColumns(id=None), "s").id
+    assert all(re.fullmatch(r"[0-9a-f]{16}", i) for i in got)
+
+
+def test_duplicate_id_cannot_be_forged_by_any_description() -> None:
+    from finanllm.domain import make_transaction_id
+
+    date, amount = datetime.date(2024, 5, 1), Decimal("-15.90")
+    ids = IdDisambiguator()
+    base = make_transaction_id(date, amount, "X")
+    ids(base, date, amount, "X")
+    second = ids(base, date, amount, "X")
+    forged = {"X#2", "X\x002", "X\x00dup\x002", "dup|2|X", "X|2"}
+    assert second not in {make_transaction_id(date, amount, d) for d in forged}
