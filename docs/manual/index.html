@@ -756,7 +756,7 @@ flowchart LR
         <td>Architecture fitness function</td>
         <td data-col="where"><code>[tool.importlinter]</code> in <code>pyproject.toml</code>, <code>tests/unit/ui/test_no_hex_literals.py</code>, <code>tests/docs/test_manual.py</code></td>
         <td data-col="problem">Rules written only in documents erode with every change.</td>
-        <td data-col="why">CI fails when a layer imports the wrong package, a renderer hard-codes a color, or this manual cites a file, command or setting that does not exist.</td>
+        <td data-col="why">The gate fails when a layer imports the wrong package, a renderer hard-codes a color, or this manual cites a file, command or setting that does not exist.</td>
         <td data-col="tradeoff">Some edges need explicit <code>ignored_imports</code> (for example <code>bootstrap</code> → adapters), which must be reviewed with care.</td>
       </tr>
     </tbody>
@@ -771,7 +771,7 @@ flowchart LR
   <div class="procedure" id="proc-install">
     <h3><span class="proc-id">NP-1</span>Install</h3>
     <p class="applies">Applies to: a new clone. Needs: Python 3.12 and uv.</p>
-    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (19 MB). <code>uv sync --all-extras</code> installs everything (90 packages, 308 MB) and is what CI uses.</p></aside>
+    <aside class="adv note" role="note"><p class="adv-label">NOTE</p><p>The core install has 22 packages (19 MB). <code>uv sync --all-extras</code> installs everything (90 packages, 308 MB) and is what the gate uses.</p></aside>
     <aside class="adv caution" role="note"><p class="adv-label">CAUTION</p><p>A plain <code>uv sync</code> removes extras it is not told to keep. Add an extra later with <code>uv sync --inexact --extra &lt;name&gt;</code>.</p></aside>
     <ol>
       <li>Install uv from <code>https://docs.astral.sh/uv/</code>.</li>
@@ -1130,7 +1130,7 @@ flowchart LR
       <header><h3>7.4 Release</h3><span class="progress" data-progress="release"></span></header>
       <ul class="checklist" data-checklist="release">
         <li><label><input type="checkbox" data-item="rel-gate"><span class="item">Quality gate</span><span class="leader"></span><span class="state">GREEN</span></label></li>
-        <li><label><input type="checkbox" data-item="rel-ci"><span class="item">CI (Linux, Windows, core-only)</span><span class="leader"></span><span class="state">GREEN</span></label></li>
+        <li><label><input type="checkbox" data-item="rel-ci"><span class="item">Local gate (pytest, ruff, mypy, import-linter)</span><span class="leader"></span><span class="state">GREEN</span></label></li>
         <li><label><input type="checkbox" data-item="rel-eval"><span class="item">Eval report</span><span class="leader"></span><span class="state">REGENERATED</span></label></li>
         <li><label><input type="checkbox" data-item="rel-numbers"><span class="item">README and §12 numbers</span><span class="leader"></span><span class="state">MATCH LAST RUN</span></label></li>
         <li><label><input type="checkbox" data-item="rel-shots"><span class="item">Screenshots</span><span class="leader"></span><span class="state">CURRENT</span></label></li>
@@ -1215,7 +1215,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
     <h4>Context</h4>
     <p>The proof of concept had no functions and mixed I/O with rules (D1, D6). The project must show many integrations without touching its core.</p>
     <h4>Decision</h4>
-    <p><code>domain</code> imports nothing from the project; <code>services</code> import <code>domain</code> and <code>ports</code>; delivery layers never import adapters. <code>bootstrap</code> is the only module that wires adapters; that edge is the one in the adapters contract's <code>ignored_imports</code>. Four import-linter contracts enforce the rule in CI.</p>
+    <p><code>domain</code> imports nothing from the project; <code>services</code> import <code>domain</code> and <code>ports</code>; delivery layers never import adapters. <code>bootstrap</code> is the only module that wires adapters; that edge is the one in the adapters contract's <code>ignored_imports</code>. Four import-linter contracts enforce the rule in the quality gate.</p>
     <h4>Consequences</h4>
     <ul>
       <li>Every adapter is testable alone with fakes; services have no I/O.</li>
@@ -1417,7 +1417,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
       <tr><td>D5</td><td>11 vs 12 category lists.</td><td>One <code>Category</code> enum: 12 categories plus <code>Não categorizado</code>.</td><td><code>tests/unit/domain/test_categories.py</code>; 083b3d5</td><td><span class="status done">Resolved</span></td></tr>
       <tr><td>D6</td><td>258-line dashboard module mixing everything.</td><td>Widget registry, central callback, presentation layer, multi-page app.</td><td><code>tests/unit/ui/test_widgets.py</code>, <code>tests/integration/test_dash_pages.py</code>; e370663, 6cd830a, f0135f5</td><td><span class="status done">Resolved</span></td></tr>
       <tr><td>D7</td><td>PDF silently broken (undeclared kaleido, swallowed error).</td><td>Vector PDF with <code>fpdf2</code> (extra <code>pdf</code>); missing extra is visible (disabled button, HTTP 501, CLI hint).</td><td><code>tests/unit/reports/test_pdf.py</code>; f31f6e6, d507fc3; sample <code>docs/assets/report-sample.pdf</code></td><td><span class="status done">Resolved</span></td></tr>
-      <tr><td>D8</td><td>No pyproject, lockfile, tests, lint or CI.</td><td><code>pyproject.toml</code>, <code>uv.lock</code>, ruff, mypy (strict on core), import-linter, pytest, pre-commit, GitHub Actions on Linux and Windows plus a core-only job.</td><td>Local gate green (numbers above); 92af5a0, cc7c0a7</td><td><span class="status done">Resolved</span></td></tr>
+      <tr><td>D8</td><td>No pyproject, lockfile, tests, lint or CI.</td><td><code>pyproject.toml</code>, <code>uv.lock</code>, ruff, mypy (strict on core), import-linter, pytest, pre-commit, and a manual-only GitHub Actions workflow (Linux, Windows, core-only).</td><td>Local gate green (numbers above); 92af5a0, cc7c0a7</td><td><span class="status done">Resolved</span></td></tr>
       <tr><td>D9</td><td>README pointed to a file that did not exist.</td><td>Recruiter-facing README with a verified quickstart and links into this manual.</td><td>b04aaaa, 304b4f9</td><td><span class="status done">Resolved</span></td></tr>
       <tr><td>D10</td><td>Synthetic labels near random; no ground truth.</td><td>Golden set of 80 hand-labelled rows; <code>finanllm eval</code> with accuracy, macro-F1 and confusion matrix.</td><td><code>tests/unit/services/test_evaluation.py</code>; 758108b; fake 0.812 / 0.784</td><td><span class="status done">Resolved</span></td></tr>
       <tr><td>D11</td><td>No local model available (missing <code>E:\Models</code>).</td><td>Offline fake provider as demo default; tests never touch a model or network.</td><td>Full suite runs offline; d66c272</td><td><span class="status partial">Mitigated</span> (real-model eval not run)</td></tr>
@@ -1447,7 +1447,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   <ul>
     <li>Ollama and Claude evaluations were not run: no local model and no API key on this machine. Only the fake baseline is measured.</li>
     <li>The compose <code>llm</code> profile was not run with a pulled model; the Docker smoke tests used the fake provider.</li>
-    <li>GitHub Actions runs were not observed before the merge; the local gate is the evidence.</li>
+    <li>The GitHub Actions workflow passed on Linux, Windows and core-only at commit 3a7c7a5 (2026-12-24). It now runs only on manual dispatch: there is no automatic CI/CD.</li>
     <li>Browser end-to-end tests (theme toggle, diagram clicks, checklists, demos) are not automated. REV 0.2.0 of this page was checked by a headless Edge screenshot; REV 0.3.0 was checked by <code>tests/docs/test_manual.py</code> only.</li>
     <li>Databricks, Kafka and Claude Desktop were exercised through fakes and in-process MCP clients, not against real systems.</li>
   </ul>
@@ -1488,7 +1488,7 @@ Cobrança de I.O.F. - 12/04 03:01 EMPRESA XYZ</textarea>
   "contracts": {"title": "import-linter contracts", "zone": "Quality gate", "responsibilities": ["Domain is a leaf.", "Layered architecture: cli, then api | ui | mcp, reports, bootstrap | presentation, services, ports, domain.", "Inner layers and consumers never import adapters.", "Reports render view models only."], "files": ["pyproject.toml", "tests/unit/ui/test_no_hex_literals.py"], "patterns": ["fitness-function", "ports-and-adapters"]},
   "src_csv": {"title": "CSV source", "zone": "Source adapter", "responsibilities": ["Reads a CSV with configurable separator, decimal mark and encoding (default utf-8-sig).", "Skips and counts malformed rows; hashes an id when absent and keeps identical rows apart."], "files": ["src/finanllm/adapters/sources/csv_source.py", "src/finanllm/adapters/sources/_mapping.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
   "src_ofx": {"title": "OFX source", "zone": "Source adapter · extra ofx", "responsibilities": ["Reads one OFX file or every .ofx file in a folder.", "Keeps the bank's local date; ids are hashes, not the raw FITID; unusable items are skipped and counted."], "files": ["src/finanllm/adapters/sources/ofx_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
-  "src_dbx": {"title": "Databricks SQL source", "zone": "Source adapter · extra databricks", "responsibilities": ["Runs a configured query and maps rows to transactions in batches.", "Tested with a fake cursor; never against a real workspace in CI."], "files": ["src/finanllm/adapters/sources/databricks_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests", "test-double"]},
+  "src_dbx": {"title": "Databricks SQL source", "zone": "Source adapter · extra databricks", "responsibilities": ["Runs a configured query and maps rows to transactions in batches.", "Tested with a fake cursor; never against a real workspace in tests."], "files": ["src/finanllm/adapters/sources/databricks_source.py"], "patterns": ["anti-corruption-mapping", "contract-tests", "test-double"]},
   "src_mcp": {"title": "MCP client source", "zone": "Source adapter · extra mcp", "responsibilities": ["Calls a tool on another MCP server (stdio or streamable HTTP) and maps its JSON rows."], "files": ["src/finanllm/adapters/sources/mcp_source.py", "tests/fixtures/mcp_fixture_server.py"], "patterns": ["anti-corruption-mapping", "contract-tests"]},
   "src_stream": {"title": "Simulated stream / Kafka", "zone": "Stream adapter", "responsibilities": ["SimulatedStream emits seeded synthetic transactions at an interval (in the contract suite).", "KafkaStream consumes JSON messages from a topic (extra kafka); malformed messages are skipped and broker errors are logged. Unit tests use a fake consumer."], "files": ["src/finanllm/adapters/sources/simulated_stream.py", "src/finanllm/adapters/sources/kafka_stream.py", "tests/unit/adapters/test_streams.py"], "patterns": ["strategy"]},
   "src_push": {"title": "HTTP push", "zone": "Delivery as a source", "responsibilities": ["POST /transactions accepts up to 1000 items per call and feeds ingestion.", "Idempotent: ids already stored are dropped. Send an id: without one, identical items collapse into one."], "files": ["src/finanllm/api/app.py", "src/finanllm/api/schemas.py"], "patterns": ["anti-corruption-mapping"]},

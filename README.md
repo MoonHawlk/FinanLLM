@@ -2,16 +2,43 @@
 
 LLM-assisted personal finance analytics. A Streamlit proof of concept, refactored into a tested ports-and-adapters Python package: ingest bank data, classify transactions with a local open-source model (the classifier sends only redacted descriptions), and explore the balance in a multi-page dashboard, a REST API, an MCP server or an executive PDF.
 
-[![CI](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/MoonHawlk/FinanLLM/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Dashboard overview](docs/assets/dashboard.png)
+![FinanLLM end-to-end demo: overview, filters, categories, transactions, live stream, PII-masked classification, PDF report and dark theme](docs/assets/demo.gif)
 
-More views: [categories](docs/assets/dashboard-categorias.png), [dark theme](docs/assets/dashboard-dark.png), [PDF executive report](docs/assets/report-sample.pdf).
+*Recorded 2026-12-24 from the real app: sample CSV, offline fake classifier, no network. Gallery and command-line proof: [See it running](#see-it-running).*
+
+## See it running
+
+All images come from the app at this commit, captured on 2026-12-24. The terminal images are real command output, trimmed with "…".
+
+| Overview | Categories |
+|---|---|
+| ![Overview page: KPIs, monthly income and expenses, spending by category](docs/assets/dashboard.png) | ![Categories page](docs/assets/dashboard-categorias.png) |
+| **Classifier: PII masked before any model call** | **Live stream (simulated source)** |
+| ![Classifier page: the model receives "Pix para João CPF [CPF]"](docs/assets/dashboard-classifier.png) | ![Ao vivo page with new rows arriving](docs/assets/dashboard-live.png) |
+| **Executive report preview ([sample PDF](docs/assets/report-sample.pdf))** | **Dark theme (same design tokens)** |
+| ![Relatório page with the executive summary](docs/assets/dashboard-report.png) | ![Overview page in the dark theme](docs/assets/dashboard-dark.png) |
+
+**Interactive operations manual** (served at `/manual`): clickable architecture diagrams, a design-patterns table, and live demos calling the API.
+
+| Architecture (click a block) | Live demos |
+|---|---|
+| ![Manual: layers diagram with the services panel open](docs/assets/manual-architecture.png) | ![Manual: live health, summary, classify and redact demos](docs/assets/manual-demos.png) |
+| **Design patterns and why** | **REST API (OpenAPI)** |
+| ![Manual: design patterns table](docs/assets/manual-patterns.png) | ![FastAPI Swagger UI with the route list](docs/assets/api-docs.png) |
+
+**End to end from the command line**: ingest, classify, evaluate, PDF report and the MCP server over stdio:
+
+![Terminal: finanllm ingest, classify, eval, report and MCP tools/list](docs/assets/terminal-e2e.png)
+
+**Docker**: the three images built, containers healthy, and the Host-header guard refusing a foreign host:
+
+![Terminal: docker images, docker ps healthy, /health OK, Host evil.example gets 400](docs/assets/docker-e2e.png)
 
 ## What this demonstrates
 
-- **Ports and adapters.** Domain, ports and services have no I/O. Import-linter enforces the dependency rule in CI. See the manual: [architecture](docs/manual/index.html#architecture).
+- **Ports and adapters.** Domain, ports and services have no I/O. Import-linter enforces the dependency rule in the quality gate (`uv run lint-imports`). See the manual: [architecture](docs/manual/index.html#architecture).
 - **Design patterns with reasons.** Each pattern is documented with the problem it solves: [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions).
 - **Back end, policies and front ends are separate.** A `presentation` layer (design tokens, formatting rules, view models) lets you restyle the dashboard and the PDF without touching services or data exposure.
 - **LLM classification with guardrails.** Ollama (local, open source) first, Claude opt-in; PII is redacted by default before any model call.
@@ -144,7 +171,7 @@ Ollama and Claude have not been evaluated yet (no local model or API key was ava
 
 ## Tests
 
-`uv run pytest`: 808 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. CI also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
+`uv run pytest`: 808 tests passing, 98% line coverage (run 2026-12-24). The suite never touches the network, a real LLM, Databricks or Kafka. The gate also runs ruff, mypy (strict on domain, ports, services, presentation and reports) and import-linter.
 
 ## Project layout
 
@@ -165,14 +192,14 @@ src/finanllm/
 
 ## Documentation
 
-- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshot](docs/assets/manual.png)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements). The section links work when the manual is served (`uv run finanllm api`, then `/manual`); GitHub's file view shows the HTML source.
+- Interactive manual: `docs/manual/index.html`, served at <http://127.0.0.1:8000/manual> by `uv run finanllm api` with live demos ([screenshots](#see-it-running)). Sections: [architecture](docs/manual/index.html#architecture), [patterns](docs/manual/index.html#patterns), [decisions](docs/manual/index.html#decisions), [normal procedures](docs/manual/index.html#procedures-normal), [roadmap](docs/manual/index.html#roadmap), [improvements](docs/manual/index.html#improvements). The section links work when the manual is served (`uv run finanllm api`, then `/manual`); GitHub's file view shows the HTML source.
 - [SECURITY.md](SECURITY.md)
 - [AGENTS.md](AGENTS.md): guide for coding agents
 - [Design spec](docs/superpowers/specs/2026-12-23-modular-architecture-design.md) and [plan](docs/superpowers/plans/2026-12-23-modular-architecture.md)
 
 ## Built with agents
 
-The refactor from a Streamlit proof of concept was written as a spec, then a task plan (both linked above). One coding agent implemented each task and a separate reviewer agent checked it. Implementers were required to run the full gate (tests, ruff, mypy and, once the contracts existed, import-linter) before each commit, and CI runs it on every push and pull request. A human set the goals and made the decisions.
+The refactor from a Streamlit proof of concept was written as a spec, then a task plan (both linked above). One coding agent implemented each task and a separate reviewer agent checked it. Implementers were required to run the full gate (tests, ruff, mypy and, once the contracts existed, import-linter) before each commit. A GitHub Actions workflow with the same gate (Linux, Windows, core-only) passed on 2026-12-24 and is kept for manual runs only: there is no automatic CI/CD. A human set the goals and made the decisions.
 
 ## License
 
