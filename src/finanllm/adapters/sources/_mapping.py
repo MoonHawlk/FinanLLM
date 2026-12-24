@@ -1,6 +1,7 @@
 """Shared row -> Transaction mapping, reused by every tabular source."""
 
 import datetime
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -96,11 +97,24 @@ def clip_description(text: str, limit: int = MAX_DESCRIPTION_LENGTH) -> str:
     return head.rstrip(_TRAILING_NUMBER_PARTS)
 
 
+def duplicate_transaction_id(
+    date: datetime.date, amount: Decimal, description: str, occurrence: int
+) -> str:
+    """16-hex id of the ``occurrence``-th (>= 2) identical row; no description can forge it.
+
+    ``make_transaction_id`` hashes ``<iso date>|...``, which always starts with a digit.
+    This hash input starts with ``dup|<n>|``, and ``<n>`` holds no ``|``, so it never
+    equals any ``make_transaction_id`` input nor another occurrence's input.
+    """
+    raw = f"dup|{occurrence}|{date.isoformat()}|{amount:.2f}|{description.strip()}"
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
+
+
 class IdDisambiguator:
     """Gives the n-th identical (date, amount, description) row of one read a distinct id.
 
-    Create one per ``read()``: the n-th duplicate then gets the same id on every re-read,
-    so re-ingesting the same file stays idempotent.
+    Create one per ``read()``: the first occurrence keeps its plain derived id, and the
+    n-th duplicate gets the same id on every re-read, so re-ingesting stays idempotent.
     """
 
     def __init__(self) -> None:
@@ -109,7 +123,7 @@ class IdDisambiguator:
     def __call__(self, base_id: str, date: datetime.date, amount: Decimal, description: str) -> str:
         n = self._seen.get(base_id, 0) + 1
         self._seen[base_id] = n
-        return base_id if n == 1 else make_transaction_id(date, amount, f"{description}#{n}")
+        return base_id if n == 1 else duplicate_transaction_id(date, amount, description, n)
 
 
 def row_to_transaction(
