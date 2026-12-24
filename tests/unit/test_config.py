@@ -81,3 +81,90 @@ def test_api_key_is_secret(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_anthropic_requires_remote_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ConfigError, match="FINANLLM_ALLOW_REMOTE_LLM"):
         build_llm(Settings(llm_provider="anthropic"))
+
+
+def test_allowed_hosts_default_is_loopback_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().allowed_hosts == ["127.0.0.1", "localhost"]
+    monkeypatch.setenv("FINANLLM_ALLOWED_HOSTS", '["finanllm.lan"]')
+    assert Settings().allowed_hosts == ["finanllm.lan"]
+
+
+def test_csv_encoding_and_ollama_timeout_are_configurable(tmp_path: Path) -> None:
+    assert Settings().csv_encoding == "utf-8-sig"
+    assert Settings().ollama_timeout_s == 120.0
+    source = build_source(Settings(csv_path=tmp_path / "x.csv", csv_encoding="cp1252"))
+    assert source.encoding == "cp1252"  # type: ignore[union-attr]
+    with pytest.raises(ValueError):
+        Settings(ollama_timeout_s=0)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "http://localhost:11434",
+        "http://LOCALHOST:11434",
+        "http://127.0.0.1:11434",
+        "http://127.8.9.10:11434",
+        "http://[::1]:11434",
+        "http://ollama:11434",
+    ],
+)
+def test_ollama_on_a_local_host_needs_no_opt_in(host: str) -> None:
+    assert build_llm(Settings(llm_provider="ollama", ollama_host=host)).name == "ollama"
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["https://remote.example.com", "http://192.168.1.20:11434", "http://localhost.evil.com", "x"],
+)
+def test_ollama_on_a_remote_host_requires_opt_in(host: str) -> None:
+    with pytest.raises(ConfigError, match="FINANLLM_ALLOW_REMOTE_LLM"):
+        build_llm(Settings(llm_provider="ollama", ollama_host=host))
+
+
+def test_ollama_remote_host_with_opt_in_is_allowed() -> None:
+    settings = Settings(
+        llm_provider="ollama", ollama_host="https://remote.example.com", allow_remote_llm=True
+    )
+    assert build_llm(settings).name == "ollama"
+
+
+def test_malformed_ollama_host_is_a_config_error() -> None:
+    with pytest.raises(ConfigError, match="FINANLLM_OLLAMA_HOST"):
+        build_llm(Settings(llm_provider="ollama", ollama_host="http://[::1:11434"))
+
+
+def test_ollama_timeout_is_forwarded() -> None:
+    llm = build_llm(Settings(llm_provider="ollama", ollama_timeout_s=7.5))
+    assert llm._client.timeout.read == 7.5  # type: ignore[attr-defined]
+
+
+def test_remote_llm_without_redaction_logs_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    settings = Settings(
+        llm_provider="ollama",
+        ollama_host="https://remote.example.com",
+        allow_remote_llm=True,
+        redact_pii=False,
+    )
+    with caplog.at_level("WARNING", logger="finanllm.bootstrap"):
+        build_llm(settings)
+    assert "FINANLLM_REDACT_PII" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        Settings(llm_provider="ollama", redact_pii=False),
+        Settings(
+            llm_provider="ollama",
+            ollama_host="https://remote.example.com",
+            allow_remote_llm=True,
+        ),
+    ],
+)
+def test_no_redaction_warning_for_local_or_redacted(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="finanllm.bootstrap"):
+        build_llm(settings)
+    assert caplog.text == ""
