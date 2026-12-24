@@ -32,6 +32,8 @@ class Widget(ABC):
     id: ClassVar[str]
     title: ClassVar[str]
     size: ClassVar[Size]
+    # True when the content changes with a stream tick; pages without a live widget skip ticks.
+    live: ClassVar[bool] = False
 
     def bind(self, *, streaming: bool) -> None:  # noqa: B027 - optional hook
         """Receive deployment facts (e.g. whether the source is a stream)."""

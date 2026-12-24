@@ -39,6 +39,7 @@ CLASSIFIER_HINT = "Digite a descrição de uma transação e clique em Classific
 CLASSIFIER_SENT_LABEL = "Texto enviado ao modelo"
 CLASSIFIER_CATEGORY_LABEL = "Categoria prevista"
 CLASSIFIER_CONFIDENCE_LABEL = "Confiança"
+CLASSIFIER_CACHED_NOTE = "Resultado do cache — nada foi enviado ao modelo."
 CLASSIFIER_PRIVACY_NOTE = (
     "Dados pessoais (CPF, CNPJ, e-mail, cartão, telefone) são mascarados antes de qualquer envio."
 )

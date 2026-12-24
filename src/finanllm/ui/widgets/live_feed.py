@@ -18,6 +18,7 @@ class LiveFeed(Widget):
     id = "live_feed"
     title = TITLES["live_feed"]
     size = "full"
+    live = True
 
     def __init__(self) -> None:
         self._streaming = False

@@ -79,11 +79,13 @@ def test_every_widget_renders_populated_and_empty(widget_id, populated, empty) -
     assert isinstance(widget.render(empty, LIGHT), Component)
 
 
-@pytest.mark.parametrize("widget_id", available_widgets())
+# live_feed's copy depends on the source and classifier_demo's on the input (covered apart).
+DATA_WIDGETS = [w for w in available_widgets() if w not in {"live_feed", "classifier_demo"}]
+
+
+@pytest.mark.parametrize("widget_id", DATA_WIDGETS)
 def test_empty_view_shows_empty_state(widget_id, empty) -> None:
     (widget,) = get_widgets([widget_id])
-    if widget_id in {"live_feed", "classifier_demo"}:
-        return  # copy depends on the source / input, not on the data; covered separately
     assert "Sem dados" in _text(widget.render(empty, LIGHT))
 
 
@@ -231,15 +233,18 @@ def _palette(theme: Theme) -> set[str]:
 
 
 @pytest.mark.parametrize("theme", [LIGHT, DARK], ids=["light", "dark"])
-@pytest.mark.parametrize("widget_id", available_widgets())
+@pytest.mark.parametrize("widget_id", [*DATA_WIDGETS, "live_feed"])
 def test_widget_colors_come_from_the_theme(widget_id, theme, populated) -> None:  # type: ignore[no-untyped-def]
-    if widget_id == "classifier_demo":
-        pytest.skip("controls only: it emits no colors")
     (w,) = get_widgets([widget_id])
     w.bind(streaming=True)
     used = _colors(w.render(populated, theme))
     assert used, f"{widget_id} emitted no colors"
     assert used <= _palette(theme), used - _palette(theme)
+
+
+def test_classifier_demo_emits_no_inline_colors(populated) -> None:  # type: ignore[no-untyped-def]
+    (w,) = get_widgets(["classifier_demo"])
+    assert _colors(w.render(populated, LIGHT)) == set()
 
 
 def test_dark_and_light_renders_differ(populated) -> None:  # type: ignore[no-untyped-def]

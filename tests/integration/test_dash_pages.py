@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from dash import no_update
 from dash.development.base_component import Component
 from plotly.utils import PlotlyJSONEncoder
 
@@ -12,11 +13,13 @@ from finanllm.ui.app import (
     create_dash_app,
     make_classify_callback,
     make_nav_callback,
+    make_result_callback,
     make_update_callback,
     resolve_theme,
 )
 from finanllm.ui.config import DashboardConfig, PageConfig, load_dashboard_config
 from finanllm.ui.pages import build_pages, find_page
+from finanllm.ui.widgets.classifier_demo import render_result
 
 CSV = Path(__file__).resolve().parents[1] / "fixtures" / "api_small.csv"
 LIGHT = load_theme("light")
@@ -97,24 +100,117 @@ def test_unknown_theme_value_falls_back_to_config_theme() -> None:
     assert resolve_theme("light", DARK).name == "light"
 
 
-def test_classifier_demo_returns_redacted_text_and_category(ctx) -> None:
+def test_classifier_demo_stores_redacted_text_and_category(ctx) -> None:
+    data = make_classify_callback(ctx)(1, "Pix - Enviado - CPF 123.456.789-09")
+    assert "[CPF]" in data["sent"]
+    assert "123.456.789-09" not in json.dumps(data)
+    assert data["category"] and 0 <= data["confidence"] <= 1
+    assert data["cached"] is False
+    panel = _dump(render_result(data))
+    assert "Texto enviado ao modelo" in panel
+    assert "Categoria prevista" in panel
+
+
+def test_classifier_demo_second_run_reports_cache_hit(ctx) -> None:
     classify = make_classify_callback(ctx)
-    result = classify(1, "Pix - Enviado - CPF 123.456.789-09")
-    text = _dump(result)
-    assert "[CPF]" in text
-    assert "123.456.789-09" not in text
-    assert "Texto enviado ao modelo" in text
-    assert "Categoria prevista" in text
+    classify(1, "Pix - Enviado - CPF 123.456.789-09")
+    again = classify(2, "Pix - Enviado - CPF 123.456.789-09")
+    assert again["cached"] is True
+    panel = _dump(render_result(again))
+    assert "nada foi enviado ao modelo" in panel
+    assert "[CPF]" not in panel
 
 
-def test_classifier_demo_empty_input_shows_hint(ctx) -> None:
-    result = make_classify_callback(ctx)(1, "   ")
-    assert "Digite a descrição" in _dump(result)
+def test_classifier_demo_shows_raw_text_when_redaction_is_off(tmp_path) -> None:
+    context = build_context(
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            redact_pii=False,
+            cache_path=tmp_path / "c.json",
+        )
+    )
+    data = make_classify_callback(context)(1, "Pix CPF 123.456.789-09")
+    assert data["sent"] == "Pix CPF 123.456.789-09"
+
+
+def test_classifier_demo_empty_input_stores_nothing_and_shows_hint(ctx) -> None:
+    assert make_classify_callback(ctx)(1, "   ") is None
+    assert "Digite a descrição" in _dump(render_result(None))
 
 
 def test_classifier_demo_truncates_to_500_chars(ctx) -> None:
-    result = make_classify_callback(ctx)(1, "x" * 900)
-    assert "x" * 501 not in _dump(result)
+    data = make_classify_callback(ctx)(1, "x" * 900)
+    assert len(data["sent"]) == 500
+
+
+def test_result_callback_restores_the_panel_from_the_store(ctx) -> None:
+    data = make_classify_callback(ctx)(1, "Pix CPF 123.456.789-09")
+    panel = make_result_callback()(data)
+    assert _dump(panel) == _dump(render_result(data))
+    # a theme change re-renders the page; the stored result is unaffected
+    _render(ctx, build_pages(DashboardConfig().pages, streaming=False), "/classificador", "dark")
+    assert _dump(make_result_callback()(data)) == _dump(panel)
+
+
+def test_stream_tick_on_static_page_is_no_update(ctx, pages) -> None:
+    update = make_update_callback(ctx, pages, LIGHT, triggered=lambda: "refresh")
+    assert update("/classificador", None, None, None, None, "", "light", 1) is no_update
+    assert update("/categorias", None, None, None, None, "", "light", 1) is no_update
+    assert isinstance(update("/ao-vivo", None, None, None, None, "", "light", 1), list)
+    assert isinstance(update("/", None, None, None, None, "", "light", 1), list)  # kpis is live
+
+
+def test_non_tick_triggers_always_render(ctx, pages) -> None:
+    update = make_update_callback(ctx, pages, LIGHT, triggered=lambda: "theme")
+    assert isinstance(update("/classificador", None, None, None, None, "", "dark", 1), list)
+
+
+def test_classifier_page_has_the_controls(ctx, pages) -> None:
+    cards = _render(ctx, pages, "/classificador")
+    controls = {getattr(c, "id", None): c for c in _walk(cards[0])}
+    assert controls["classifier-input"].maxLength == 500
+    assert "classifier-button" in controls
+    assert "classifier-result" in controls
+
+
+def test_wiring_of_classifier_theme_and_nav_callbacks(ctx) -> None:
+    app = create_dash_app(ctx, DashboardConfig())
+    classify = app.callback_map["classifier-store.data"]
+    assert [(i["id"], i["property"]) for i in classify["inputs"]] == [
+        ("classifier-button", "n_clicks")
+    ]
+    assert [s["id"] for s in classify["state"]] == ["classifier-input"]
+    show = app.callback_map["classifier-result.children"]
+    assert [(i["id"], i["property"]) for i in show["inputs"]] == [("classifier-store", "data")]
+    nav = app.callback_map["nav.children"]
+    assert [(i["id"], i["property"]) for i in nav["inputs"]] == [("url", "pathname")]
+    theme = app.callback_map["theme.data"]
+    assert [(i["id"], i["property"]) for i in theme["inputs"]] == [("theme-switch", "value")]
+    assert "callback" not in theme  # clientside: no Python function behind it
+
+
+def test_shell_renders_nav_links_and_classifier_store(ctx) -> None:
+    layout = create_dash_app(ctx, DashboardConfig()).layout()
+    nodes = list(_walk(layout))
+    nav = next(c for c in nodes if getattr(c, "id", None) == "nav")
+    assert len(nav.children) == len(DashboardConfig().pages)
+    store = next(c for c in nodes if getattr(c, "id", None) == "classifier-store")
+    assert store.storage_type == "session"
+
+
+def test_default_pages_fill_their_rows(ctx, pages) -> None:
+    for path in ("/", "/categorias"):
+        classes = [c.className for c in _render(ctx, pages, path)]
+        assert all("span-12" in cls for cls in classes), (path, classes)
+
+
+def test_index_applies_the_stored_theme_before_first_paint(ctx) -> None:
+    index = create_dash_app(ctx, DashboardConfig()).index_string
+    assert "localStorage.getItem('theme')" in index
+    assert index.index("localStorage") < index.index("{%css%}")
 
 
 def test_nav_marks_only_the_active_page(pages) -> None:

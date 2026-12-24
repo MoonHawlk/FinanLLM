@@ -7,11 +7,13 @@ the theme chosen in the browser (a `dcc.Store`) for Plotly/DataTable colors.
 
 import csv
 import io
+import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from dash import Dash, Input, Output, State, dcc, html
+from dash import Dash, Input, Output, State, dcc, html, no_update
+from dash import ctx as dash_ctx
 from dash.dcc import send_string  # type: ignore[attr-defined]
 from dash.development.base_component import Component
 
@@ -21,8 +23,22 @@ from finanllm.presentation import copy
 from finanllm.presentation.tokens import Theme, available_themes, load_theme, theme_css
 from finanllm.ui import filters as f
 from finanllm.ui.config import DashboardConfig, validate_pages
-from finanllm.ui.pages import Page, build_pages, card, find_page, nav_links, not_found
-from finanllm.ui.widgets.classifier_demo import BUTTON_ID, INPUT_ID, RESULT_ID, render_result
+from finanllm.ui.pages import (
+    Page,
+    build_pages,
+    card,
+    find_page,
+    has_live_widget,
+    nav_links,
+    not_found,
+)
+from finanllm.ui.widgets.classifier_demo import (
+    BUTTON_ID,
+    INPUT_ID,
+    RESULT_ID,
+    STORE_ID,
+    render_result,
+)
 
 _ASSETS = Path(__file__).parent / "assets"
 _FILTER_INPUTS = [
@@ -43,10 +59,25 @@ def resolve_theme(value: object, fallback: Theme) -> Theme:
     return fallback
 
 
+def _triggered_id() -> str | None:
+    """The id of the component that fired the running callback (None outside a callback)."""
+    try:
+        return str(dash_ctx.triggered_id) if dash_ctx.triggered_id is not None else None
+    except Exception:  # no request context (direct calls, e.g. in tests)
+        return None
+
+
 def make_update_callback(
-    ctx: AppContext, pages: Sequence[Page], fallback: Theme
-) -> Callable[..., list[Component]]:
-    """The central callback: (pathname, filters, theme[, tick]) -> the current page's cards."""
+    ctx: AppContext,
+    pages: Sequence[Page],
+    fallback: Theme,
+    triggered: Callable[[], str | None] = _triggered_id,
+) -> Callable[..., list[Component] | Any]:
+    """The central callback: (pathname, filters, theme[, tick]) -> the current page's cards.
+
+    A stream tick on a page without a live widget returns `no_update`, so static pages (and
+    the classifier's textarea focus) are not disturbed by the refresh interval.
+    """
 
     def update(
         pathname: str | None,
@@ -57,13 +88,15 @@ def make_update_callback(
         text: str | None,
         theme_name: str | None = None,
         _tick: int | None = None,
-    ) -> list[Component]:
+    ) -> list[Component] | Any:
         page = find_page(pages, pathname)
         if page is None:
             return not_found(pages)
+        if triggered() == "refresh" and not has_live_widget(page):
+            return no_update
         theme = resolve_theme(theme_name, fallback)
         view = ctx.insights.view(f.build_filter(start, end, categories, sources, text))
-        return [card(w, w.render(view, theme)) for w in page.widgets]
+        return [card(w, w.render(view, theme), page.sizes.get(w.id)) for w in page.widgets]
 
     return update
 
@@ -77,17 +110,39 @@ def make_nav_callback(pages: Sequence[Page]) -> Callable[[str | None], list[Comp
     return nav
 
 
-def make_classify_callback(ctx: AppContext) -> Callable[[int | None, str | None], Component]:
-    """Classifier demo: button -> result panel (documented exception to the central callback)."""
+def make_classify_callback(
+    ctx: AppContext,
+) -> Callable[[int | None, str | None], dict[str, Any] | Any]:
+    """Classifier demo: button -> stored result (documented exception to the central callback).
 
-    def classify(_clicks: int | None, text: str | None) -> Component:
+    Demo inputs go through the same service as real transactions, so they share (and warm)
+    the prediction cache.
+    """
+
+    def classify(_clicks: int | None, text: str | None) -> dict[str, Any] | Any:
         text = (text or "").strip()[: copy.CLASSIFIER_MAX_CHARS]
         if not text:
-            return render_result(None, None)
-        (prediction,) = ctx.classification.classify_descriptions([text])
-        return render_result(text, prediction)
+            return None
+        service = ctx.classification
+        cached = service.is_cached(text)
+        (prediction,) = service.classify_descriptions([text])
+        return {
+            "sent": service.prepare_for_llm(text),
+            "cached": cached,
+            "category": prediction.category.value,
+            "confidence": prediction.confidence,
+        }
 
     return classify
+
+
+def make_result_callback() -> Callable[[dict[str, Any] | None], Component]:
+    """Paints the stored classification into the panel (also after a page re-render)."""
+
+    def show(data: dict[str, Any] | None) -> Component:
+        return render_result(data)
+
+    return show
 
 
 def _safe_cell(value: str) -> str:
@@ -125,18 +180,28 @@ def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
     return export
 
 
+def _early_theme_script(names: Sequence[str]) -> str:
+    """Applies the stored theme before first paint (no flash). `theme` is the Store's key."""
+    return (
+        "<script>(function(){try{var t=JSON.parse(localStorage.getItem('theme'));"
+        "if(" + json.dumps(list(names)) + ".indexOf(t)>-1)"
+        "document.documentElement.dataset.theme=t;}catch(e){}})();</script>\n"
+    )
+
+
 def index_string(default: Theme) -> str:
     """Dash's default page with every theme's custom properties and `data-theme` on `<html>`.
 
     All themes are injected, each scoped by `:root[data-theme="<name>"]`, so the theme switch
     only changes the attribute (no reload, no new CSS).
     """
-    css = "".join(theme_css(load_theme(name)) for name in available_themes())
+    names = available_themes()
+    css = "".join(theme_css(load_theme(name)) for name in names)
     # Concatenation, not str.format: CSS braces would collide with format fields.
     return (
         '<!DOCTYPE html>\n<html data-theme="' + default.name + '">\n<head>\n'
         "{%metas%}\n<title>{%title%}</title>\n{%favicon%}\n"
-        "<style>\n" + css + "</style>\n{%css%}\n</head>\n<body>\n"
+        "<style>\n" + css + "</style>\n" + _early_theme_script(names) + "{%css%}\n</head>\n<body>\n"
         "{%app_entry%}\n<footer>\n{%config%}\n{%scripts%}\n{%renderer%}\n</footer>\n"
         "</body>\n</html>\n"
     )
@@ -144,6 +209,7 @@ def index_string(default: Theme) -> str:
 
 _THEME_JS = """
 function(value) {
+    if (!value) { return window.dash_clientside.no_update; }
     document.documentElement.dataset.theme = value;
     return value;
 }
@@ -159,7 +225,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     - central: `update` renders the cards of the current page from (pathname, filters, theme
       [, interval]); every widget is a pure function of the view and the theme;
     - exception 1: CSV export (button -> download of the filtered rows);
-    - exception 2: classifier demo (button -> result panel);
+    - exception 2: classifier demo (button -> `classifier-store`, then store -> result panel);
     - exception 3: clientside theme switch (radio -> `theme` store + `<html data-theme>`),
       presentation-only, no server round trip;
     - navigation: a tiny callback marks the active nav link from the pathname.
@@ -191,6 +257,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
             [
                 dcc.Location(id="url", refresh=False),
                 dcc.Store(id="theme", storage_type="local", data=config.theme),
+                dcc.Store(id=STORE_ID, storage_type="session"),
                 html.Header(
                     [
                         html.H1(config.title, className="app-title"),
@@ -225,7 +292,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
                     ],
                     className="app-header",
                 ),
-                html.Nav(html.Ul(id="nav", className="nav"), **nav_attrs),
+                html.Nav(html.Ul(nav_links(pages, None), id="nav", className="nav"), **nav_attrs),
                 f.filter_bar(options),
                 html.Main(id="page-content", className="grid"),
                 dcc.Download(id="export-download"),
@@ -251,9 +318,10 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         prevent_initial_call=True,
     )(make_export_callback(ctx))
     app.callback(
-        Output(RESULT_ID, "children"),
+        Output(STORE_ID, "data"),
         Input(BUTTON_ID, "n_clicks"),
         State(INPUT_ID, "value"),
         prevent_initial_call=True,
     )(make_classify_callback(ctx))
+    app.callback(Output(RESULT_ID, "children"), Input(STORE_ID, "data"))(make_result_callback())
     return app

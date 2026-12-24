@@ -7,6 +7,7 @@ from typing import Any
 
 from finanllm.presentation.copy import PAGE_TITLES
 from finanllm.ui.widgets import available_widgets
+from finanllm.ui.widgets.base import SPANS
 
 
 @dataclass(frozen=True)
@@ -17,16 +18,25 @@ class PageConfig:
     title: str
     path: str
     widgets: list[str]
+    # Optional per-widget size overrides (`sm`/`md`/`lg`/`full`) so a page fills its rows.
+    sizes: dict[str, str] = field(default_factory=dict)
 
 
-def _page(page_id: str, path: str, widgets: list[str]) -> PageConfig:
-    return PageConfig(page_id, PAGE_TITLES[page_id], path, widgets)
+def _page(
+    page_id: str, path: str, widgets: list[str], sizes: dict[str, str] | None = None
+) -> PageConfig:
+    return PageConfig(page_id, PAGE_TITLES[page_id], path, widgets, sizes or {})
 
 
 def default_pages() -> list[PageConfig]:
     return [
-        _page("overview", "/", ["kpis", "monthly_trend"]),
-        _page("categories", "/categorias", ["expenses_by_category", "category_mix"]),
+        _page("overview", "/", ["kpis", "monthly_trend"], {"monthly_trend": "full"}),
+        _page(
+            "categories",
+            "/categorias",
+            ["expenses_by_category", "category_mix"],
+            {"expenses_by_category": "full"},
+        ),
         _page(
             "transactions",
             "/transacoes",
@@ -59,6 +69,12 @@ def validate_pages(pages: list[PageConfig]) -> None:
     for page in pages:
         if not page.path.startswith("/"):
             raise ValueError(f"Page {page.id!r}: path {page.path!r} must start with '/'")
+        for widget_id, size in page.sizes.items():
+            if widget_id not in page.widgets or size not in SPANS:
+                raise ValueError(
+                    f"Page {page.id!r}: bad size override {widget_id!r}={size!r}; "
+                    f"sizes: {', '.join(SPANS)}"
+                )
         unknown = [w for w in page.widgets if w not in known]
         if unknown:
             raise ValueError(
@@ -67,14 +83,23 @@ def validate_pages(pages: list[PageConfig]) -> None:
             )
 
 
+def _default_title(page_id: str) -> str:
+    if page_id not in PAGE_TITLES:
+        raise ValueError(
+            f"Page {page_id!r} has no title and no default (known: {list(PAGE_TITLES)})"
+        )
+    return PAGE_TITLES[page_id]
+
+
 def _pages_from(data: dict[str, Any]) -> list[PageConfig]:
     if "pages" in data:
         return [
             PageConfig(
                 id=str(p["id"]),
-                title=str(p["title"]),
+                title=str(p["title"]) if "title" in p else _default_title(str(p["id"])),
                 path=str(p["path"]),
                 widgets=[str(w) for w in p["widgets"]],
+                sizes={str(k): str(v) for k, v in p.get("sizes", {}).items()},
             )
             for p in data["pages"]
         ]

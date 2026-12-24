@@ -222,3 +222,25 @@ def test_redaction_can_be_disabled() -> None:
     raw = "Pix - Enviado - 123.456.789-09"
     ClassificationService(spy, redact_pii=False).classify_descriptions([raw])
     assert spy.calls == [[raw]]
+
+
+def test_prepare_for_llm_matches_what_the_llm_receives() -> None:
+    raw = "Pix - CPF 123.456.789-09"
+    spy = SpyLLM()
+    svc = ClassificationService(spy)
+    svc.classify_descriptions([raw])
+    assert spy.calls == [[svc.prepare_for_llm(raw)]]
+    assert "[CPF]" in svc.prepare_for_llm(raw)
+
+
+def test_prepare_for_llm_is_raw_when_redaction_is_off() -> None:
+    raw = "Pix - CPF 123.456.789-09"
+    svc = ClassificationService(SpyLLM(), redact_pii=False)
+    assert svc.prepare_for_llm(raw) == raw
+
+
+def test_is_cached_after_first_classification() -> None:
+    svc = ClassificationService(SpyLLM())
+    assert not svc.is_cached("Padaria Central")
+    svc.classify_descriptions(["Padaria Central"])
+    assert svc.is_cached("Padaria Central 12/03")  # same normalized key

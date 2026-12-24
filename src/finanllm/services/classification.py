@@ -83,6 +83,15 @@ class ClassificationService:
         self._max_retries = max(0, max_retries)
         self._redact_pii = redact_pii
 
+    def prepare_for_llm(self, description: str) -> str:
+        """Exactly the text that would be sent to the LLM (redacted when `redact_pii`)."""
+        return redact(description) if self._redact_pii else description
+
+    def is_cached(self, description: str) -> bool:
+        """True when a valid cached prediction exists, i.e. classifying sends nothing."""
+        cached = self._cache.get(normalize_description(description))
+        return cached is not None and cached.category in self._allowed
+
     def classify_descriptions(self, descriptions: Sequence[str]) -> list[Prediction]:
         keys = [normalize_description(d) for d in descriptions]
         representative: dict[str, str] = {}
@@ -100,10 +109,7 @@ class ClassificationService:
 
         for start in range(0, len(missing), self._batch_size):
             batch_keys = missing[start : start + self._batch_size]
-            texts = [
-                redact(representative[k]) if self._redact_pii else representative[k]
-                for k in batch_keys
-            ]
+            texts = [self.prepare_for_llm(representative[k]) for k in batch_keys]
             predictions, reason = self._call_with_retries(texts)
             for i, key in enumerate(batch_keys):
                 if predictions is None:

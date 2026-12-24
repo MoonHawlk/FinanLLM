@@ -19,6 +19,7 @@ from finanllm.presentation.policies import (
     fmt_month,
     fmt_month_long,
     pct,
+    pct_plain,
     series_role_for,
 )
 from finanllm.presentation.viewmodels import (
@@ -80,7 +81,7 @@ def kpi_tiles(view: InsightsView) -> list[KpiTile]:
             "savings_rate",
             "Taxa de poupança",
             rate,
-            pct(rate * 100).lstrip("+") if rate is not None else MISSING,
+            pct_plain(rate * 100) if rate is not None else MISSING,
         ),
         KpiTile("count", "Transações", s.count, fmt_count(s.count)),
     ]

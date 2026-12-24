@@ -145,3 +145,23 @@ def test_invalid_pages_fail_fast(tmp_path: Path, body: str, message: str) -> Non
     path.write_text(body, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_dashboard_config(path)
+
+
+def test_toml_page_title_defaults_to_copy_and_sizes_load(tmp_path: Path) -> None:
+    path = tmp_path / "d.toml"
+    path.write_text(
+        '[[pages]]\nid = "overview"\npath = "/"\nwidgets = ["kpis"]\nsizes = { kpis = "md" }\n',
+        encoding="utf-8",
+    )
+    (page,) = load_dashboard_config(path).pages
+    assert (page.title, page.sizes) == ("Visão geral", {"kpis": "md"})
+
+
+def test_bad_size_override_fails_fast(tmp_path: Path) -> None:
+    path = tmp_path / "d.toml"
+    path.write_text(
+        '[[pages]]\nid = "overview"\npath = "/"\nwidgets = ["kpis"]\nsizes = { kpis = "huge" }\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="size override"):
+        load_dashboard_config(path)

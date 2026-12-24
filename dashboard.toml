@@ -1,5 +1,6 @@
 # FinanLLM dashboard: title, theme (a TOML in finanllm/presentation/themes), refresh interval
-# (streams only) and pages. Each page lists widget ids; titles are pt-BR display names.
+# (streams only) and pages. Each page lists widget ids; `title` is optional (defaults to the
+# built-in pt-BR name for the id) and `sizes` overrides a widget size (sm/md/lg/full).
 # A file with only a top-level `widgets = [...]` list still works (one page at "/").
 title = "FinanLLM"
 theme = "light"
@@ -10,12 +11,14 @@ id = "overview"
 title = "Visão geral"
 path = "/"
 widgets = ["kpis", "monthly_trend"]
+sizes = { monthly_trend = "full" }
 
 [[pages]]
 id = "categories"
 title = "Categorias"
 path = "/categorias"
 widgets = ["expenses_by_category", "category_mix"]
+sizes = { expenses_by_category = "full" }
 
 [[pages]]
 id = "transactions"

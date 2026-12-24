@@ -21,6 +21,7 @@ class Page:
     title: str
     path: str
     widgets: list[Widget]
+    sizes: dict[str, str]
 
 
 def build_pages(configs: Sequence[PageConfig], *, streaming: bool) -> list[Page]:
@@ -30,7 +31,7 @@ def build_pages(configs: Sequence[PageConfig], *, streaming: bool) -> list[Page]
         widgets = get_widgets(cfg.widgets)
         for w in widgets:
             w.bind(streaming=streaming)
-        pages.append(Page(cfg.id, cfg.title, cfg.path, widgets))
+        pages.append(Page(cfg.id, cfg.title, cfg.path, widgets, cfg.sizes))
     return pages
 
 
@@ -64,12 +65,17 @@ def nav_links(pages: Sequence[Page], pathname: str | None) -> list[Component]:
     ]
 
 
-def card(widget: Widget, body: Component) -> Component:
+def card(widget: Widget, body: Component, size: str | None = None) -> Component:
+    span = SPANS[size or widget.size]
     return html.Section(
         [html.H3(widget.title, className="card-title"), html.Div(body, className="card-body")],
         id=f"widget-{widget.id}",
-        className=f"card span-{SPANS[widget.size]}",
+        className=f"card span-{span}",
     )
+
+
+def has_live_widget(page: Page) -> bool:
+    return any(w.live for w in page.widgets)
 
 
 def not_found(pages: Sequence[Page]) -> list[Component]:

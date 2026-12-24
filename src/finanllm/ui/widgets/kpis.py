@@ -39,6 +39,7 @@ class Kpis(Widget):
     id = "kpis"
     title = TITLES["kpis"]
     size = "full"
+    live = True
 
     def render(self, view: InsightsView, theme: Theme) -> Component:
         tiles = kpi_tiles(view)

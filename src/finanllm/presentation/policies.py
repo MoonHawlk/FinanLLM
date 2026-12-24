@@ -69,6 +69,13 @@ def pct(value: float | None) -> str:
     return f"{value:+.1f}%".replace(".", ",")
 
 
+def pct_plain(value: float | None) -> str:
+    """Unsigned-by-default percentage (`-` only when negative), one decimal and a comma."""
+    if value is None:
+        return MISSING
+    return f"{value:.1f}%".replace(".", ",")
+
+
 def fmt_date(value: datetime.date) -> str:
     """`dd/mm/YYYY`."""
     return value.strftime("%d/%m/%Y")

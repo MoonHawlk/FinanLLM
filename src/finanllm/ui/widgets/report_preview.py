@@ -26,21 +26,23 @@ def _categories(bars: BarList) -> Component:
 
 
 def _expenses(table: TableModel, theme: Theme) -> Component:
+    keys = [c.id for c in table.columns]
+    rows = [dict(zip(keys, row, strict=True)) for row in table.rows]
     return html.Ul(
         [
             html.Li(
                 [
-                    html.Span(date.display, className="feed-date"),
-                    html.Span(description.display),
+                    html.Span(r["date"].display, className="feed-date"),
+                    html.Span(r["description"].display),
                     html.Span(
-                        amount.display,
+                        r["amount"].display,
                         className="report-amount",
-                        style={"color": theme.color(amount.role)},
+                        style={"color": theme.color(r["amount"].role)},
                     ),
                 ],
                 className="report-row",
             )
-            for date, description, amount in table.rows
+            for r in rows
         ],
         className="report-list",
     )
