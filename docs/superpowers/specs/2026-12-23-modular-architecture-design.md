@@ -269,3 +269,9 @@ The author added two requirements during execution:
 2. **Open-source models first.** Ollama (local, open-weight models such as Llama 3.1 / Qwen) is the recommended real provider and appears first in docs, CLI help and evaluation. Claude remains supported as an opt-in remote provider (S2). ADR 0007 records the decision.
 
 The operations manual (Task 17) must include a practical section: main functions, the adopted architecture, and the decisions taken (linking the ADRs).
+
+## 13. Addendum (2026-12-23, author's request): lean dependencies, Docker, repository presentation
+
+- D1. The core install carries only what the domain, services, CSV source, CLI and Ollama client need. Every delivery layer and integration is an extra (`ofx`, `api`, `ui`, `mcp`, `databricks`, `kafka`, `anthropic`, `all`).
+- D2. Docker: one multi-stage `Dockerfile` with a target per delivery layer (`api`, `dashboard`, `mcp`), each installing only its extras; non-root runtime; `docker-compose.yml` with an optional `ollama` profile (open-source-first, §12).
+- D3. Repository presentation: description, topics, license and badges are updated to match the delivered project. GitHub settings change only after the author confirms the exact text.

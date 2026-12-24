@@ -362,6 +362,26 @@
 - [ ] **Step 5: Verify each server command starts**: run `finanllm api` and request `GET /health`, then run `finanllm dashboard` and request `/`. Stop both processes by their PID.
 - [ ] **Step 6: Commit** `feat(cli): Typer CLI for all entry points`.
 
+### Task 15a: Lean dependencies and Docker images
+
+**Files:**
+- Modify: `pyproject.toml` (+ `uv.lock`), `src/finanllm/cli.py`, `.github/workflows/ci.yml`
+- Create: `Dockerfile`, `.dockerignore`, `docker-compose.yml`
+- Test: `tests/unit/test_extras.py`
+
+**Interfaces:**
+- Core `dependencies` = only `pydantic`, `pydantic-settings`, `typer`, `httpx` (Ollama client). Everything else moves to extras:
+  `ofx = ["ofxparse"]`, `api = ["fastapi", "uvicorn"]`, `ui = ["dash", "plotly"]`, `mcp = ["mcp"]`, existing `databricks`, `kafka`, `anthropic`, and `all = ["finanllm[ofx,api,ui,mcp,databricks,kafka,anthropic]"]`.
+- Every import of an extra-backed library happens lazily (inside the function or the delivery-layer module imported lazily by the CLI); a missing extra raises `MissingExtraError` with the `pip install "finanllm[<extra>]"` hint. `import finanllm.cli` and `finanllm --help` work with core deps only.
+- `Dockerfile`: multi-stage, `python:3.12-slim` base, uv from `ghcr.io/astral-sh/uv` image, `uv sync --frozen --no-dev --extra <x>` in the builder, runtime copies only the venv + `src` + `data/sample`, non-root user `app`, `PYTHONDONTWRITEBYTECODE=1`, `PYTHONUNBUFFERED=1`. Build targets: `api` (extras api,ofx; `finanllm api --host 0.0.0.0`, port 8000, HEALTHCHECK on `/health`), `dashboard` (extras ui,ofx; port 8050), `mcp` (extras mcp,ofx; stdio entrypoint). Containers bind `0.0.0.0` only inside the container; compose publishes ports on `127.0.0.1`.
+- `docker-compose.yml`: services `api`, `dashboard` (both FakeLLM by default); an `ollama` service under profile `llm` (official `ollama/ollama` image, named volume) with `FINANLLM_LLM_PROVIDER=ollama` + `FINANLLM_OLLAMA_URL=http://ollama:11434` documented as an override.
+- `.dockerignore`: `.git`, `.venv`, `.superpowers`, `.cache`, `reports/*.md`, `tests`, `docs`, `**/__pycache__`, `.env`.
+
+- [ ] **Step 1: Write failing tests**: with `sys.modules` patched so `fastapi`/`dash`/`mcp`/`ofxparse` are unimportable (`monkeypatch.setitem(sys.modules, name, None)`), invoking the corresponding CLI command (or factory) raises/prints `MissingExtraError` naming the right extra; `finanllm --help` still exits 0.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** CI installs `--all-extras`, and adds a job that installs core only (`uv sync --no-dev`) and runs `uv run finanllm --help`.
+- [ ] **Step 4: Run** the full gate → PASS. If the Docker daemon is running, `docker build --target api .` and `docker compose config`; otherwise run `docker compose config` only if available and record that images were not built.
+- [ ] **Step 5: Commit** `build: lean core dependencies, extras per delivery layer, Docker images`.
+
 ### Task 16: Legacy removal and recruiter README
 
 **Files:**
@@ -394,6 +414,13 @@
 - [ ] **Step 2: Write manual and ADRs.**
 - [ ] **Step 3: Run** `uv run pytest tests/docs -v` → PASS.
 - [ ] **Step 4: Commit** `docs: aviation-style operations manual and ADRs`.
+
+### Task 18a: Repository presentation (controller, after the branch is finished)
+
+Outward-facing GitHub changes need the author's explicit confirmation before they run.
+- Propose a new repository description, topics and homepage; apply with `gh repo edit` only after confirmation.
+- Add a `LICENSE` (author's choice) and badges (CI, Python version, license) to the README.
+- Report the current stargazers and contributors (read-only) in the final summary.
 
 ### Task 18: Roadmap and improvements report
 
