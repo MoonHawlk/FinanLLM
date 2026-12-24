@@ -23,7 +23,7 @@ class LiveFeed(Widget):
     def __init__(self) -> None:
         self._streaming = False
 
-    def bind(self, *, streaming: bool) -> None:
+    def bind(self, *, streaming: bool, redact_pii: bool = True) -> None:
         self._streaming = streaming
 
     def render(self, view: InsightsView, theme: Theme) -> Component:

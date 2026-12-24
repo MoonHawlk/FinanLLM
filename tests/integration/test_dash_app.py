@@ -43,7 +43,9 @@ def _config(widgets: list[str], **kwargs) -> DashboardConfig:
 
 
 def _pages(widgets: list[str]):
-    return build_pages([PageConfig("home", "Início", "/", widgets)], streaming=False)
+    return build_pages(
+        [PageConfig("home", "Início", "/", widgets)], streaming=False, redact_pii=True
+    )
 
 
 def _ids(component, found=None):

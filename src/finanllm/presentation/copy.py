@@ -43,6 +43,11 @@ CLASSIFIER_CACHED_NOTE = "Resultado do cache — nada foi enviado ao modelo."
 CLASSIFIER_PRIVACY_NOTE = (
     "Dados pessoais (CPF, CNPJ, e-mail, cartão, telefone) são mascarados antes de qualquer envio."
 )
+# Shown instead of the masking promise when FINANLLM_REDACT_PII=false.
+CLASSIFIER_NO_REDACTION_NOTE = (
+    "Atenção: o mascaramento de dados pessoais está desligado (FINANLLM_REDACT_PII=false); "
+    "o texto é enviado como digitado."
+)
 
 REPORT_PERIOD_LABEL = "Período"
 REPORT_FILTERS_LABEL = "Filtros"

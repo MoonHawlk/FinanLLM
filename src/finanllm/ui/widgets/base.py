@@ -26,17 +26,18 @@ class Widget(ABC):
     """A dashboard card. `render` is pure: no callbacks, no I/O.
 
     `bind` is an optional setup hook, called once by `create_dash_app` with deployment facts
-    (currently whether the source streams) before the first render.
+    (whether the source streams, whether PII redaction is on) before the first render.
     """
 
     id: ClassVar[str]
     title: ClassVar[str]
     size: ClassVar[Size]
-    # True when the content changes with a stream tick; pages without a live widget skip ticks.
+    # True when the widget must follow each stream tick; other pages refresh on navigation,
+    # filter or theme change.
     live: ClassVar[bool] = False
 
-    def bind(self, *, streaming: bool) -> None:  # noqa: B027 - optional hook
-        """Receive deployment facts (e.g. whether the source is a stream)."""
+    def bind(self, *, streaming: bool, redact_pii: bool = True) -> None:  # noqa: B027 - optional hook
+        """Receive deployment facts: whether the source streams and whether PII is redacted."""
 
     @abstractmethod
     def render(self, view: InsightsView, theme: Theme) -> Component:

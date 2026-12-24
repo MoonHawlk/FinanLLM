@@ -303,7 +303,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     fallback = load_theme(config.theme)
     validate_pages(config.pages)
     streaming = ctx.settings.source in STREAM_SOURCES
-    pages = build_pages(config.pages, streaming=streaming)
+    pages = build_pages(config.pages, streaming=streaming, redact_pii=ctx.settings.redact_pii)
     switchable = [t for t in copy.THEME_LABELS if t in available_themes()]
 
     app = Dash(

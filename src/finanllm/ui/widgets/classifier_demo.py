@@ -56,6 +56,12 @@ class ClassifierDemo(Widget):
     title = copy.TITLES["classifier_demo"]
     size = "full"
 
+    def __init__(self) -> None:
+        self._redact_pii = True
+
+    def bind(self, *, streaming: bool, redact_pii: bool = True) -> None:
+        self._redact_pii = redact_pii
+
     def render(self, view: InsightsView, theme: Theme) -> Component:
         return html.Div(
             [
@@ -70,7 +76,13 @@ class ClassifierDemo(Widget):
                 html.Div(
                     [
                         html.Button(copy.CLASSIFIER_BUTTON, id=BUTTON_ID, className="button"),
-                        html.Span(copy.CLASSIFIER_PRIVACY_NOTE, className="note"),
+                        # Promise masking only when it happens (FINANLLM_REDACT_PII).
+                        html.Span(
+                            copy.CLASSIFIER_PRIVACY_NOTE
+                            if self._redact_pii
+                            else copy.CLASSIFIER_NO_REDACTION_NOTE,
+                            className="note",
+                        ),
                     ],
                     className="classifier-actions",
                 ),

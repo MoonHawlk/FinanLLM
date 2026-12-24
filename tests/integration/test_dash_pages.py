@@ -43,7 +43,7 @@ def ctx(tmp_path):
 
 @pytest.fixture
 def pages():
-    return build_pages(DashboardConfig().pages, streaming=False)
+    return build_pages(DashboardConfig().pages, streaming=False, redact_pii=True)
 
 
 def _walk(component):
@@ -92,7 +92,9 @@ def test_unknown_path_renders_404_with_links_to_every_page(ctx, pages) -> None:
 
 
 def test_theme_switch_changes_figure_colors(ctx) -> None:
-    pages = build_pages([PageConfig("c", "C", "/c", ["category_mix"])], streaming=False)
+    pages = build_pages(
+        [PageConfig("c", "C", "/c", ["category_mix"])], streaming=False, redact_pii=True
+    )
     light = _render(ctx, pages, "/c", "light")[0]
     dark = _render(ctx, pages, "/c", "dark")[0]
     fig = lambda card: next(c for c in _walk(card) if hasattr(c, "figure")).figure  # noqa: E731
@@ -157,7 +159,12 @@ def test_result_callback_restores_the_panel_from_the_store(ctx) -> None:
     panel = make_result_callback()(data)
     assert _dump(panel) == _dump(render_result(data))
     # a theme change re-renders the page; the stored result is unaffected
-    _render(ctx, build_pages(DashboardConfig().pages, streaming=False), "/classificador", "dark")
+    _render(
+        ctx,
+        build_pages(DashboardConfig().pages, streaming=False, redact_pii=True),
+        "/classificador",
+        "dark",
+    )
     assert _dump(make_result_callback()(data)) == _dump(panel)
 
 
@@ -375,3 +382,45 @@ def test_triggered_id_outside_a_callback_is_none() -> None:
     from finanllm.ui.app import _triggered_id
 
     assert _triggered_id() is None
+
+
+def _no_redaction_ctx(tmp_path):
+    return build_context(
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            redact_pii=False,
+            cache_path=tmp_path / "c.json",
+        )
+    )
+
+
+def test_classifier_page_warns_when_redaction_is_off(tmp_path, monkeypatch) -> None:
+    from finanllm.presentation import copy
+    from finanllm.ui import app as app_module
+
+    context = _no_redaction_ctx(tmp_path)
+    built: list = []
+
+    def spy(configs, **kwargs):
+        built.extend(build_pages(configs, **kwargs))
+        return built
+
+    monkeypatch.setattr(app_module, "build_pages", spy)
+    create_dash_app(context, DashboardConfig())
+    cards, _key = make_update_callback(context, built, LIGHT)(
+        "/classificador", None, None, None, None, "", "light"
+    )
+    panel = _dump(cards)
+    assert copy.CLASSIFIER_NO_REDACTION_NOTE in panel
+    assert copy.CLASSIFIER_PRIVACY_NOTE not in panel
+
+
+def test_classifier_page_promises_masking_when_redaction_is_on(ctx, pages) -> None:
+    from finanllm.presentation import copy
+
+    panel = _dump(_render(ctx, pages, "/classificador"))
+    assert copy.CLASSIFIER_PRIVACY_NOTE in panel
+    assert copy.CLASSIFIER_NO_REDACTION_NOTE not in panel

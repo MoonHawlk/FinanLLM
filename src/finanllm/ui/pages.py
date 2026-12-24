@@ -24,13 +24,13 @@ class Page:
     sizes: dict[str, str]
 
 
-def build_pages(configs: Sequence[PageConfig], *, streaming: bool) -> list[Page]:
+def build_pages(configs: Sequence[PageConfig], *, streaming: bool, redact_pii: bool) -> list[Page]:
     """Resolve widget ids (unknown -> ValueError) and bind deployment facts to each widget."""
     pages = []
     for cfg in configs:
         widgets = get_widgets(cfg.widgets)
         for w in widgets:
-            w.bind(streaming=streaming)
+            w.bind(streaming=streaming, redact_pii=redact_pii)
         pages.append(Page(cfg.id, cfg.title, cfg.path, widgets, cfg.sizes))
     return pages
 
