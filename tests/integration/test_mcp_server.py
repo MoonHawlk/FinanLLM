@@ -290,6 +290,23 @@ def test_mcp_output_redacts_free_text_source_and_id(tmp_path: Path) -> None:
     assert row["id"] == "cpf [CPF]"
 
 
+@pytest.mark.parametrize(
+    "tx_id", ["1234567890123456", "12345678901234567890", "1234567890123456-1"]
+)
+def test_mcp_output_masks_all_digit_ids(tmp_path: Path, tx_id: str) -> None:
+    import datetime
+    from decimal import Decimal
+
+    from finanllm.domain import Transaction
+
+    ctx = _ingest_ctx(tmp_path)
+    tx = Transaction(
+        id=tx_id, date=datetime.date(2024, 5, 1), amount=Decimal("-1"), description="x"
+    )
+    ctx.ingestion.ingest_items([tx])
+    assert structured(ctx, "list_transactions")[0]["id"] != tx_id
+
+
 def test_mcp_output_keeps_hash_ids(tmp_path: Path) -> None:
     ctx = _ctx_with_pii(tmp_path)
     tx = ctx.repository.all()[0]

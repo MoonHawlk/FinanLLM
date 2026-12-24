@@ -22,8 +22,9 @@ logger = logging.getLogger(__name__)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _MAX_DESCRIPTION = 500
 # Ids the package derives itself (a 16-hex hash, optionally with a short numeric suffix) carry
-# no free text; any other id came from a caller and may hold PII.
-_DERIVED_ID = re.compile(r"[0-9a-f]{16}(?:[^0-9A-Za-z]?\d{1,6})?")
+# no free text; any other id came from a caller and may hold PII. At least one hex letter is
+# required, so an all-digit id (a card or account number) is always masked.
+_DERIVED_ID = re.compile(r"(?=[0-9]*[a-f])[0-9a-f]{16}(?:[^0-9A-Za-z]?\d{1,6})?")
 
 
 def _month(value: str | None, name: str) -> str | None:

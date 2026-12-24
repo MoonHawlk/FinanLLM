@@ -152,19 +152,19 @@ def test_remote_llm_without_redaction_logs_a_warning(caplog: pytest.LogCaptureFi
 
 
 @pytest.mark.parametrize(
-    "settings",
+    "overrides",
     [
-        Settings(llm_provider="ollama", redact_pii=False),
-        Settings(
-            llm_provider="ollama",
-            ollama_host="https://remote.example.com",
-            allow_remote_llm=True,
-        ),
+        {"llm_provider": "ollama", "redact_pii": False},
+        {
+            "llm_provider": "ollama",
+            "ollama_host": "https://remote.example.com",
+            "allow_remote_llm": True,
+        },
     ],
 )
 def test_no_redaction_warning_for_local_or_redacted(
-    settings: Settings, caplog: pytest.LogCaptureFixture
+    overrides: dict[str, object], caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level("WARNING", logger="finanllm.bootstrap"):
-        build_llm(settings)
+        build_llm(Settings(**overrides))  # type: ignore[arg-type]
     assert caplog.text == ""
