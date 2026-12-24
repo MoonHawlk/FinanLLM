@@ -147,6 +147,7 @@ def test_openapi_lists_all_paths(client: TestClient) -> None:
         "/insights/by-category",
         "/insights/monthly-trend",
         "/classify",
+        "/report.pdf",
     }
     assert set(spec["paths"]["/transactions"]) == {"get", "post"}
 
@@ -214,3 +215,37 @@ def test_get_routes_stay_open_with_api_key(secured: TestClient) -> None:
 
 def test_post_is_open_without_api_key(client: TestClient) -> None:
     assert client.post("/classify", json={"descriptions": ["a"]}).status_code == 200
+
+
+def test_report_pdf_is_an_attachment(client: TestClient) -> None:
+    response = client.get("/report.pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert (
+        response.headers["content-disposition"] == 'attachment; filename="finanllm-relatorio.pdf"'
+    )
+    assert response.content.startswith(b"%PDF-")
+
+
+def test_report_pdf_honours_filters(client: TestClient) -> None:
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    response = client.get("/report.pdf", params={"q": "zzz-no-match"})
+    assert response.status_code == 200
+    text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+    assert "Sem dados para os filtros selecionados" in text
+
+
+def test_report_pdf_rejects_bad_filter(client: TestClient) -> None:
+    assert client.get("/report.pdf", params={"start_month": "nope"}).status_code == 422
+
+
+def test_report_pdf_without_extra_is_501(client: TestClient, monkeypatch) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "fpdf", None)
+    response = client.get("/report.pdf")
+    assert response.status_code == 501
+    assert 'pip install "finanllm[pdf]"' in response.json()["detail"]

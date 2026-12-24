@@ -223,10 +223,10 @@ def test_nav_marks_only_the_active_page(pages) -> None:
     assert not [i for i in nav("/zzz") if getattr(i, "aria-current", None)]
 
 
-def test_report_preview_has_disabled_download_button(ctx, pages) -> None:
+def test_report_preview_has_enabled_download_button(ctx, pages) -> None:
     cards = _render(ctx, pages, "/relatorio")
     button = next(c for c in _walk(cards[0]) if getattr(c, "id", None) == "report-download-button")
-    assert button.disabled is True
+    assert getattr(button, "disabled", None) in (None, False)
 
 
 def test_filters_are_in_the_shell_and_persist(ctx) -> None:

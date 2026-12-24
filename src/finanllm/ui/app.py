@@ -6,6 +6,7 @@ the theme chosen in the browser (a `dcc.Store`) for Plotly/DataTable colors.
 """
 
 import csv
+import datetime
 import io
 import json
 from collections.abc import Callable, Sequence
@@ -14,13 +15,16 @@ from typing import Any
 
 from dash import Dash, Input, Output, State, dcc, html, no_update
 from dash import ctx as dash_ctx
-from dash.dcc import send_string  # type: ignore[attr-defined]
+from dash.dcc import send_bytes, send_string  # type: ignore[attr-defined]
 from dash.development.base_component import Component
 
 from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
+from finanllm.errors import MissingExtraError
 from finanllm.presentation import copy
+from finanllm.presentation.presenters import report_model
 from finanllm.presentation.tokens import Theme, available_themes, load_theme, theme_css
+from finanllm.reports import render_pdf
 from finanllm.ui import filters as f
 from finanllm.ui.config import DashboardConfig, validate_pages
 from finanllm.ui.pages import (
@@ -39,6 +43,7 @@ from finanllm.ui.widgets.classifier_demo import (
     STORE_ID,
     render_result,
 )
+from finanllm.ui.widgets.report_preview import DOWNLOAD_BUTTON_ID
 
 _ASSETS = Path(__file__).parent / "assets"
 _FILTER_INPUTS = [
@@ -180,6 +185,30 @@ def make_export_callback(ctx: AppContext) -> Callable[..., dict[str, Any]]:
     return export
 
 
+def make_report_callback(
+    ctx: AppContext, today: Callable[[], datetime.date] = datetime.date.today
+) -> Callable[..., dict[str, Any] | Any]:
+    """PDF executive report of the filtered view, rendered with the print theme."""
+
+    def report(
+        _clicks: int | None,
+        start: str | None,
+        end: str | None,
+        categories: Sequence[str] | None,
+        sources: Sequence[str] | None,
+        text: str | None,
+    ) -> dict[str, Any] | Any:
+        flt = f.build_filter(start, end, categories, sources, text)
+        model = report_model(ctx.insights.view(flt), flt)
+        try:
+            content = render_pdf(model, load_theme("print"))
+        except MissingExtraError:
+            return no_update  # the `pdf` extra is missing; the API route reports it as 501
+        return send_bytes(content, f"finanllm-relatorio-{today().isoformat()}.pdf")
+
+    return report
+
+
 def _early_theme_script(names: Sequence[str]) -> str:
     """Applies the stored theme before first paint (no flash). `theme` is the Store's key."""
     return (
@@ -228,6 +257,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
     - exception 2: classifier demo (button -> `classifier-store`, then store -> result panel);
     - exception 3: clientside theme switch (radio -> `theme` store + `<html data-theme>`),
       presentation-only, no server round trip;
+    - exception 4: PDF report (button -> download of the filtered executive report);
     - navigation: a tiny callback marks the active nav link from the pathname.
     """
     fallback = load_theme(config.theme)
@@ -296,6 +326,7 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
                 f.filter_bar(options),
                 html.Main(id="page-content", className="grid"),
                 dcc.Download(id="export-download"),
+                dcc.Download(id="report-download"),
                 *([dcc.Interval(id="refresh", interval=config.refresh_ms)] if streaming else []),
             ],
             className="page",
@@ -317,6 +348,12 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         *_FILTER_STATES,
         prevent_initial_call=True,
     )(make_export_callback(ctx))
+    app.callback(
+        Output("report-download", "data"),
+        Input(DOWNLOAD_BUTTON_ID, "n_clicks"),
+        *_FILTER_STATES,
+        prevent_initial_call=True,
+    )(make_report_callback(ctx))
     app.callback(
         Output(STORE_ID, "data"),
         Input(BUTTON_ID, "n_clicks"),

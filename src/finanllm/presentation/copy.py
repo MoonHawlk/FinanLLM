@@ -49,4 +49,7 @@ REPORT_FILTERS_LABEL = "Filtros"
 REPORT_CATEGORIES_LABEL = "Maiores categorias de despesa"
 REPORT_EXPENSES_LABEL = "Cinco maiores despesas"
 REPORT_DOWNLOAD_LABEL = "Baixar PDF"
-REPORT_DOWNLOAD_SOON = "Download em PDF disponível em breve."
+
+REPORT_EMPTY = "Sem dados para os filtros selecionados"
+REPORT_PDF_TITLE = "Relatório executivo — FinanLLM"
+REPORT_GENERATED_LABEL = "Gerado em"

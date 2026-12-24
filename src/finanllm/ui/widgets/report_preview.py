@@ -1,4 +1,4 @@
-"""On-screen preview of the executive report (the PDF itself is Task 14c)."""
+"""On-screen preview of the executive report, with the PDF download button."""
 
 from dash import html
 from dash.development.base_component import Component
@@ -82,14 +82,8 @@ class ReportPreview(Widget):
                     className="report-columns",
                 ),
                 html.P(model.note, className="note"),
-                # Task 14c enables this button and wires its download callback.
-                html.Button(
-                    copy.REPORT_DOWNLOAD_LABEL,
-                    id=DOWNLOAD_BUTTON_ID,
-                    className="button",
-                    disabled=True,
-                    title=copy.REPORT_DOWNLOAD_SOON,
-                ),
+                # The download callback lives in `ui.app` (documented exception 4).
+                html.Button(copy.REPORT_DOWNLOAD_LABEL, id=DOWNLOAD_BUTTON_ID, className="button"),
             ],
             className="report-preview",
         )

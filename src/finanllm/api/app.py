@@ -1,8 +1,8 @@
 """FastAPI application factory. Routes call services through AppContext only."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Response
 
 import finanllm
 from finanllm.api.deps import filter_from_query, get_ctx, require_api_key
@@ -20,9 +20,15 @@ from finanllm.api.schemas import (
 )
 from finanllm.bootstrap import AppContext
 from finanllm.domain import TransactionFilter
+from finanllm.errors import MissingExtraError
+from finanllm.presentation.presenters import report_model
+from finanllm.presentation.tokens import load_theme
+from finanllm.reports import render_pdf
 
 Ctx = Annotated[AppContext, Depends(get_ctx)]
 Filter = Annotated[TransactionFilter, Depends(filter_from_query)]
+
+PDF_RESPONSE: dict[int | str, dict[str, Any]] = {200: {"content": {"application/pdf": {}}}}
 
 system = APIRouter(tags=["system"])
 transactions = APIRouter(tags=["transactions"])
@@ -40,6 +46,23 @@ def health(ctx: Ctx) -> HealthOut:
 def summary(ctx: Ctx, f: Filter) -> SummaryOut:
     """Income, expenses, balance and savings rate for the filtered transactions."""
     return SummaryOut.from_domain(ctx.insights.view(f).summary)
+
+
+@insights.get(
+    "/report.pdf", response_class=Response, responses={200: {"content": {"application/pdf": {}}}}
+)
+def report_pdf(ctx: Ctx, f: Filter) -> Response:
+    """Executive report as a PDF attachment (needs the `pdf` extra; 501 without it)."""
+    model = report_model(ctx.insights.view(f), f)
+    try:
+        content = render_pdf(model, load_theme("print"))
+    except MissingExtraError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="finanllm-relatorio.pdf"'},
+    )
 
 
 @transactions.get("/transactions")

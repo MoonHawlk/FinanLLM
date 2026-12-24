@@ -1,12 +1,21 @@
+import base64
+import datetime
+import sys
 from pathlib import Path
 
 import pytest
+from dash import no_update
 
 from finanllm.bootstrap import build_context, load_initial_data
 from finanllm.config import Settings
 from finanllm.domain import Category
 from finanllm.presentation.tokens import load_theme
-from finanllm.ui.app import create_dash_app, make_export_callback, make_update_callback
+from finanllm.ui.app import (
+    create_dash_app,
+    make_export_callback,
+    make_report_callback,
+    make_update_callback,
+)
 from finanllm.ui.config import DashboardConfig, PageConfig
 from finanllm.ui.pages import build_pages
 from finanllm.ui.widgets import available_widgets
@@ -86,6 +95,32 @@ def test_export_callback_has_one_input_and_five_states(ctx) -> None:
     app = create_dash_app(ctx, _config(["kpis"]))
     entry = app.callback_map["export-download.data"]
     assert [i["id"] for i in entry["inputs"]] == ["export-button"]
+    assert [s["id"] for s in entry["state"]] == [
+        "filter-start",
+        "filter-end",
+        "filter-categories",
+        "filter-sources",
+        "filter-text",
+    ]
+
+
+def test_report_callback_sends_dated_pdf(ctx) -> None:
+    report = make_report_callback(ctx, today=lambda: datetime.date(2024, 5, 17))
+    result = report(1, None, None, None, None, "")
+    assert result["filename"] == "finanllm-relatorio-2024-05-17.pdf"
+    assert result["base64"] is True
+    assert base64.b64decode(result["content"]).startswith(b"%PDF-")
+
+
+def test_report_callback_without_extra_is_a_no_op(ctx, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "fpdf", None)
+    assert make_report_callback(ctx)(1, None, None, None, None, "") is no_update
+
+
+def test_report_callback_has_one_input_and_five_states(ctx) -> None:
+    app = create_dash_app(ctx, _config(["report_preview"]))
+    entry = app.callback_map["report-download.data"]
+    assert [i["id"] for i in entry["inputs"]] == ["report-download-button"]
     assert [s["id"] for s in entry["state"]] == [
         "filter-start",
         "filter-end",

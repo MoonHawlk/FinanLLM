@@ -21,6 +21,7 @@ dependencies = [
 databricks = ["databricks-sql-connector>=3.0"]
 kafka = ["confluent-kafka>=2.4"]
 anthropic = ["anthropic>=0.40"]
+pdf = ["fpdf2>=2.7"]
 
 [project.scripts]
 finanllm = "finanllm.cli:app"
@@ -33,6 +34,7 @@ dev = [
     "mypy>=1.10",
     "import-linter>=2.0",
     "pre-commit>=3.7",
+    "pypdf>=4.0",
 ]
 
 [build-system]
@@ -63,11 +65,12 @@ module = [
     "finanllm.ports.*",
     "finanllm.services.*",
     "finanllm.presentation.*",
+    "finanllm.reports.*",
 ]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["ofxparse", "plotly", "plotly.*"]
+module = ["ofxparse", "plotly", "plotly.*", "fpdf", "fpdf.*"]
 ignore_missing_imports = true
 
 # Dash components are untyped; the UI layer is checked loosely at that boundary.
@@ -133,7 +136,17 @@ source_modules = [
     "finanllm.mcp",
     "finanllm.ui",
     "finanllm.presentation",
+    "finanllm.reports",
 ]
 forbidden_modules = ["finanllm.adapters"]
 # bootstrap is the only sanctioned path to adapters; every other edge stays checked.
 ignored_imports = ["finanllm.bootstrap -> finanllm.adapters.**"]
+
+# A renderer reads view models only: no wiring, settings or use cases.
+[[tool.importlinter.contracts]]
+name = "Reports render view models only"
+type = "forbidden"
+source_modules = ["finanllm.reports"]
+forbidden_modules = ["finanllm.bootstrap", "finanllm.config", "finanllm.services"]
+# presentation (allowed) imports services itself; only direct imports from reports are banned.
+allow_indirect_imports = true
