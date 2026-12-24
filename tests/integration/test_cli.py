@@ -379,18 +379,17 @@ def test_report_checks_pdf_extra_before_loading_data(monkeypatch: pytest.MonkeyP
 def test_ingest_prints_skipped_rows_when_the_report_has_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from finanllm import bootstrap
+    from finanllm.services import IngestReport
 
-    report = SimpleNamespace(read=4, added=3, classified=0, skipped=1)
+    report = IngestReport(read=4, added=3, classified=0, skipped=1)
     monkeypatch.setattr(bootstrap, "load_initial_data", lambda ctx: report)
     result = runner.invoke(app, ["ingest"])
     assert result.exit_code == 0, result.output
     assert "read=4 added=3 classified=0 skipped=1" in result.output
 
 
-def test_ingest_omits_skipped_when_zero_or_absent(tmp_path: Path) -> None:
+def test_ingest_omits_skipped_when_zero(tmp_path: Path) -> None:
     csv_file = tmp_path / "tx.csv"
     csv_file.write_text(FIXTURE_CSV, encoding="utf-8")
     result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
@@ -424,3 +423,68 @@ def test_loopback_bind_does_not_warn(host: str, monkeypatch: pytest.MonkeyPatch)
     assert result.exit_code == 0, result.output
     assert "WARNING" not in result.output
     assert calls[0]["host"] == host
+
+
+_HOSTS_HINT = "clients must use a host name listed in FINANLLM_ALLOWED_HOSTS"
+
+
+@pytest.mark.parametrize("command", ["api", "dashboard"])
+def test_non_loopback_bind_explains_the_host_allow_list(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, [command, "--host", "192.168.1.10"])
+    assert result.exit_code == 0, result.output
+    assert f"NOTE: {_HOSTS_HINT}" in result.output
+    assert '(now ["127.0.0.1", "localhost"])' in result.output
+    assert (
+        """FINANLLM_ALLOWED_HOSTS='["127.0.0.1", "localhost", "192.168.1.10"]'""" in result.output
+    )
+    assert 'other hosts get 400 "Invalid host header"' in result.output
+
+
+def test_wildcard_bind_hint_uses_a_placeholder_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", "0.0.0.0"])
+    assert result.exit_code == 0, result.output
+    assert """'["127.0.0.1", "localhost", "<lan-name-or-ip>"]'""" in result.output
+
+
+def test_host_hint_is_skipped_when_the_bind_name_is_already_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    monkeypatch.setenv("FINANLLM_ALLOWED_HOSTS", '["*"]')
+    result = runner.invoke(app, ["api", "--host", "0.0.0.0"])
+    assert result.exit_code == 0, result.output
+    assert "WARNING" in result.output
+    assert _HOSTS_HINT not in result.output
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_loopback_bind_has_no_host_hint(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", host])
+    assert _HOSTS_HINT not in result.output
+
+
+def test_ipv6_bind_hint_brackets_the_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The Host header (and so the allow-list) carries IPv6 literals in brackets.
+    _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", "fe80::1"])
+    assert result.exit_code == 0, result.output
+    assert """'["127.0.0.1", "localhost", "[fe80::1]"]'""" in result.output
+
+
+def test_ingest_prints_rows_a_csv_source_skipped(tmp_path: Path) -> None:
+    csv_file = tmp_path / "tx.csv"
+    csv_file.write_text(FIXTURE_CSV + "not-a-date,abc,Broken row\n", encoding="utf-8")
+    result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
+    assert result.exit_code == 0, result.output
+    assert "skipped=1" in result.output

@@ -184,3 +184,6 @@ extratos/
 .cache/
 reports/*.md
 !reports/.gitkeep
+
+# agent worktrees (never commit)
+.claude/worktrees/

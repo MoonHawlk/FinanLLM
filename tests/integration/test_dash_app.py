@@ -12,6 +12,7 @@ from finanllm.domain import Category
 from finanllm.presentation.tokens import load_theme
 from finanllm.ui.app import (
     create_dash_app,
+    host_allowed,
     make_export_callback,
     make_report_callback,
     make_update_callback,
@@ -177,3 +178,70 @@ def test_report_callback_without_a_click_is_a_no_op(ctx, clicks) -> None:
 @pytest.mark.parametrize("clicks", [None, 0])
 def test_export_callback_without_a_click_is_a_no_op(ctx, clicks) -> None:
     assert make_export_callback(ctx)(clicks, None, None, None, None, "") is no_update
+
+
+# ---------------------------------------------------------------- Host allow-list (DNS rebinding)
+
+
+def _host_client(tmp_path, allowed_hosts: list[str]):
+    context = build_context(
+        Settings(
+            csv_path=CSV,
+            csv_sep=";",
+            csv_decimal=",",
+            llm_provider="fake",
+            cache_path=tmp_path / "cache.json",
+            allowed_hosts=allowed_hosts,
+        )
+    )
+    return create_dash_app(context, _config(["kpis"])).server.test_client()
+
+
+def test_dash_allows_a_listed_host(tmp_path) -> None:
+    client = _host_client(tmp_path, ["dash.test"])
+    assert client.get("/", headers={"Host": "dash.test:8050"}).status_code == 200
+
+
+def test_dash_rejects_an_unlisted_host(tmp_path) -> None:
+    client = _host_client(tmp_path, ["dash.test"])
+    response = client.get("/", headers={"Host": "evil.example"})
+    assert response.status_code == 400
+    assert response.get_data(as_text=True) == "Invalid host header"
+
+
+def test_dash_host_check_covers_every_route(tmp_path) -> None:
+    client = _host_client(tmp_path, ["dash.test"])
+    assert client.get("/_dash-layout", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_dash_default_allows_localhost_for_the_docker_healthcheck(tmp_path) -> None:
+    client = _host_client(tmp_path, Settings().allowed_hosts)
+    assert client.get("/", headers={"Host": "localhost:8050"}).status_code == 200
+    assert client.get("/", headers={"Host": "127.0.0.1:8050"}).status_code == 200
+    assert client.get("/", headers={"Host": "evil.example:8050"}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("header", "allowed", "expected"),
+    [
+        ("localhost", ["localhost"], True),
+        ("LocalHost:8050", ["localhost"], True),
+        ("localhost", ["LOCALHOST"], True),
+        ("127.0.0.1:8050", ["127.0.0.1"], True),
+        ("[::1]:8050", ["[::1]"], True),
+        ("[::1]", ["::1"], False),  # like Starlette: IPv6 literals keep their brackets
+        ("anything.example", ["*"], True),
+        ("api.example.com", ["*.example.com"], True),
+        ("example.com", ["*.example.com"], False),
+        ("evilexample.com", ["*.example.com"], False),
+        ("evilexample.com", ["*example.com"], False),  # malformed wildcard fails closed
+        ("evil.example", ["localhost"], False),
+        ("", ["localhost"], False),
+        (None, ["localhost"], False),
+        ("localhost:abc", ["localhost"], False),
+        ("local host", ["local host"], False),
+        ("[zz::1]", ["[zz::1]"], False),
+    ],
+)
+def test_host_allowed_matches_starlette_semantics(header, allowed, expected) -> None:
+    assert host_allowed(header, allowed) is expected

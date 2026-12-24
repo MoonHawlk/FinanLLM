@@ -10,6 +10,7 @@ import datetime
 import functools
 import importlib
 import ipaddress
+import json
 import re
 from collections.abc import Callable
 from enum import StrEnum
@@ -93,12 +94,31 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-def _warn_if_exposed(host: str, advice: str) -> None:
+_WILDCARD_BINDS = frozenset({"0.0.0.0", "::"})
+
+
+def _warn_if_exposed(host: str, advice: str, allowed_hosts: list[str]) -> None:
     # Any non-loopback bind (wildcard, LAN IP or hostname) may be reachable from the network.
-    if not _is_loopback(host):
-        typer.echo(
-            f"WARNING: binding to {host} exposes this server on the network; {advice}.", err=True
-        )
+    if _is_loopback(host):
+        return
+    typer.echo(
+        f"WARNING: binding to {host} exposes this server on the network; {advice}.", err=True
+    )
+    # The servers check the Host header (DNS-rebinding guard): remote clients need their name
+    # in the allow-list. No hint when it already allows any host or the bind name itself.
+    name = f"[{host}]" if ":" in host else host  # IPv6 literals are bracketed in Host
+    listed = {h.lower() for h in allowed_hosts}
+    if "*" in listed or name.lower() in listed:
+        return
+    if host in _WILDCARD_BINDS:
+        name = "<lan-name-or-ip>"
+    typer.echo(
+        f"NOTE: clients must use a host name listed in FINANLLM_ALLOWED_HOSTS "
+        f"(now {json.dumps(allowed_hosts)}); add yours as a JSON list, e.g. "
+        f"FINANLLM_ALLOWED_HOSTS='{json.dumps([*allowed_hosts, name])}'; "
+        f'other hosts get 400 "Invalid host header".',
+        err=True,
+    )
 
 
 def _loaded_context(settings: Settings) -> "AppContext":
@@ -147,11 +167,10 @@ def _write(target: Path, write: Callable[[Path], object]) -> None:
 
 def _echo_ingest(report: IngestReport) -> None:
     line = f"read={report.read} added={report.added} classified={report.classified}"
-    # `skipped` (rows a source had to drop, e.g. an OFX entry with no description) is read
-    # defensively: older IngestReport versions do not carry it. Shown only when non-zero.
-    skipped = getattr(report, "skipped", 0)
-    if skipped:
-        line += f" skipped={skipped}"
+    # `skipped`: rows a source had to drop (e.g. an OFX entry with no description). Shown only
+    # when non-zero.
+    if report.skipped:
+        line += f" skipped={report.skipped}"
     typer.echo(line)
 
 
@@ -277,7 +296,9 @@ def dashboard(
         )
         raise typer.Exit(2)
     _warn_if_exposed(
-        bind, "the dashboard has no authentication; put it behind a reverse proxy with auth"
+        bind,
+        "the dashboard has no authentication; put it behind a reverse proxy with auth",
+        settings.allowed_hosts,
     )
     ctx = _loaded_context(settings)
     start_stream(ctx)
@@ -312,7 +333,7 @@ def api(
 
     settings = _settings()
     bind = host or settings.api_host
-    _warn_if_exposed(bind, "set FINANLLM_API_KEY to protect POST routes")
+    _warn_if_exposed(bind, "set FINANLLM_API_KEY to protect POST routes", settings.allowed_hosts)
     typer.echo(f"API key: {'set' if settings.api_key else 'not set (endpoints are open)'}")
     ctx = _loaded_context(settings)
     start_stream(ctx)

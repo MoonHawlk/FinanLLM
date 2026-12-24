@@ -162,7 +162,18 @@ def test_ingest_csv_into_empty_context(tmp_path: Path) -> None:
     report = structured(empty, "ingest_csv", {"path": CSV.name})
     assert report["read"] == 4
     assert report["added"] == 4
+    assert report["skipped"] == 0
     assert structured(empty, "get_summary")["count"] == 4
+
+
+def test_ingest_csv_reports_skipped_rows(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.csv"
+    broken.write_text(
+        CSV.read_text(encoding="utf-8") + "not-a-date;abc;Broken row\n", encoding="utf-8"
+    )
+    ctx = _ingest_ctx(tmp_path, ingest_dir=tmp_path)
+    report = structured(ctx, "ingest_csv", {"path": broken.name})
+    assert (report["read"], report["skipped"]) == (4, 1)
 
 
 def test_ingest_csv_missing_file_does_not_leak_server_paths(tmp_path: Path) -> None:

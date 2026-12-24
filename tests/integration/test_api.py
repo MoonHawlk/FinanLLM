@@ -106,7 +106,7 @@ def test_push_is_idempotent_and_classifies(client: TestClient) -> None:
     ]
     first = client.post("/transactions", json=batch)
     assert first.status_code == 201
-    assert first.json() == {"read": 2, "added": 2, "classified": 1}
+    assert first.json() == {"read": 2, "added": 2, "classified": 1, "skipped": 0}
     assert client.post("/transactions", json=batch).json()["added"] == 0
     pushed = client.get("/transactions", params={"source": "api"}).json()
     by_desc = {t["description"]: t for t in pushed}
