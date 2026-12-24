@@ -384,6 +384,7 @@ def demo_client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
         csv_path=ROOT / "data" / "sample" / "transactions_sample.csv",
         llm_provider="fake",
         cache_path=tmp_path_factory.mktemp("cache") / "cache.json",
+        allowed_hosts=["testserver"],  # TestClient's Host header
     )
     ctx = build_context(settings)
     load_initial_data(ctx)

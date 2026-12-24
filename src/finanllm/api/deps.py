@@ -58,6 +58,8 @@ def filter_from_query(
     source: Annotated[list[str] | None, Query(description="Repeatable source filter.")] = None,
     q: Annotated[str | None, Query(description="Case-insensitive description search.")] = None,
 ) -> TransactionFilter:
+    if start_month and end_month and start_month > end_month:
+        raise HTTPException(status_code=422, detail="start_month must not be after end_month")
     return TransactionFilter(
         start_month=start_month,
         end_month=end_month,
