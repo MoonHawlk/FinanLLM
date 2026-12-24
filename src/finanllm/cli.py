@@ -167,11 +167,10 @@ def _write(target: Path, write: Callable[[Path], object]) -> None:
 
 def _echo_ingest(report: IngestReport) -> None:
     line = f"read={report.read} added={report.added} classified={report.classified}"
-    # `skipped` (rows a source had to drop, e.g. an OFX entry with no description) is read
-    # defensively: older IngestReport versions do not carry it. Shown only when non-zero.
-    skipped = getattr(report, "skipped", 0)
-    if skipped:
-        line += f" skipped={skipped}"
+    # `skipped`: rows a source had to drop (e.g. an OFX entry with no description). Shown only
+    # when non-zero.
+    if report.skipped:
+        line += f" skipped={report.skipped}"
     typer.echo(line)
 
 

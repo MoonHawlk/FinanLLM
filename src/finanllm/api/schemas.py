@@ -120,10 +120,11 @@ class IngestReportOut(BaseModel):
     read: int
     added: int
     classified: int
+    skipped: int = 0  # rows the source had to drop (always 0 for validated pushes)
 
     @classmethod
     def from_domain(cls, r: IngestReport) -> Self:
-        return cls(read=r.read, added=r.added, classified=r.classified)
+        return cls(read=r.read, added=r.added, classified=r.classified, skipped=r.skipped)
 
 
 # Same bounds as every other description input (TransactionIn, RedactIn, MCP, dashboard).

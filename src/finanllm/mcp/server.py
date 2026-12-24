@@ -177,7 +177,12 @@ def _register_ingest_csv(server: MCPServer, ctx: AppContext) -> None:
             raise ToolError(
                 f"could not ingest {path!r}: file missing, unreadable or malformed"
             ) from exc
-        return {"read": report.read, "added": report.added, "classified": report.classified}
+        return {
+            "read": report.read,
+            "added": report.added,
+            "classified": report.classified,
+            "skipped": report.skipped,
+        }
 
 
 def run_stdio(settings: Settings | None = None) -> None:

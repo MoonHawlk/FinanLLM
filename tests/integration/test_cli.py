@@ -379,18 +379,17 @@ def test_report_checks_pdf_extra_before_loading_data(monkeypatch: pytest.MonkeyP
 def test_ingest_prints_skipped_rows_when_the_report_has_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from finanllm import bootstrap
+    from finanllm.services import IngestReport
 
-    report = SimpleNamespace(read=4, added=3, classified=0, skipped=1)
+    report = IngestReport(read=4, added=3, classified=0, skipped=1)
     monkeypatch.setattr(bootstrap, "load_initial_data", lambda ctx: report)
     result = runner.invoke(app, ["ingest"])
     assert result.exit_code == 0, result.output
     assert "read=4 added=3 classified=0 skipped=1" in result.output
 
 
-def test_ingest_omits_skipped_when_zero_or_absent(tmp_path: Path) -> None:
+def test_ingest_omits_skipped_when_zero(tmp_path: Path) -> None:
     csv_file = tmp_path / "tx.csv"
     csv_file.write_text(FIXTURE_CSV, encoding="utf-8")
     result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
@@ -481,3 +480,11 @@ def test_ipv6_bind_hint_brackets_the_literal(monkeypatch: pytest.MonkeyPatch) ->
     result = runner.invoke(app, ["dashboard", "--host", "fe80::1"])
     assert result.exit_code == 0, result.output
     assert """'["127.0.0.1", "localhost", "[fe80::1]"]'""" in result.output
+
+
+def test_ingest_prints_rows_a_csv_source_skipped(tmp_path: Path) -> None:
+    csv_file = tmp_path / "tx.csv"
+    csv_file.write_text(FIXTURE_CSV + "not-a-date,abc,Broken row\n", encoding="utf-8")
+    result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
+    assert result.exit_code == 0, result.output
+    assert "skipped=1" in result.output
