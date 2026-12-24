@@ -1,7 +1,8 @@
 name: CI
+# Manual only: no automatic CI/CD runs (author's decision, to avoid any Actions cost).
+# Start it from the Actions tab ("Run workflow") or with `gh workflow run ci.yml`.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 # Least privilege: the jobs only read the repository.
 permissions:
   contents: read
