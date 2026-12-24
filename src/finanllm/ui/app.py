@@ -8,7 +8,9 @@ the theme chosen in the browser (a `dcc.Store`) for Plotly/DataTable colors.
 import csv
 import datetime
 import io
+import ipaddress
 import json
+import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from dash import ctx as dash_ctx
 from dash.dcc import send_bytes, send_string  # type: ignore[attr-defined]
 from dash.development.base_component import Component
 from dash.exceptions import MissingCallbackContextException
+from flask import Response, request
 
 from finanllm.bootstrap import AppContext
 from finanllm.config import STREAM_SOURCES
@@ -55,6 +58,35 @@ _FILTER_INPUTS = [
 ]
 _FILTER_STATES = [State(i.component_id, i.component_property) for i in _FILTER_INPUTS]
 _FORMULA_CHARS = ("=", "+", "-", "@", "\t", "\r")
+# RFC 3986 host (reg-name, IPv4 or bracketed IP literal) and an optional numeric port; the same
+# grammar Starlette's TrustedHostMiddleware parses for the API.
+_HOST_RE = re.compile(
+    r"^(?P<host>[a-z0-9._~%!$&'()*+,;=-]+|\[(?:(?P<ipv6>[a-f0-9]*:[a-f0-9.:]+)|"
+    r"(?-i:v)[a-f0-9]+\.[a-z0-9._~!$&'()*+,;=:-]+)\])(?::(?P<port>[0-9]+))?$",
+    re.IGNORECASE,
+)
+
+
+def host_allowed(header: str | None, allowed_hosts: Sequence[str]) -> bool:
+    """Whether a Host header names an allowed host (DNS-rebinding guard for the dashboard).
+
+    Same rules as Starlette's TrustedHostMiddleware on the API: the port is ignored, the match
+    is case-insensitive, `*` allows any host, `*.example.com` allows its subdomains, and IPv6
+    literals keep their brackets (`[::1]`). A missing or malformed header is refused.
+    """
+    patterns = [p.lower() for p in allowed_hosts]
+    if "*" in patterns:
+        return True
+    match = _HOST_RE.fullmatch(header or "")
+    if match is None:
+        return False
+    if match["ipv6"] is not None:
+        try:
+            ipaddress.IPv6Address(match["ipv6"])
+        except ValueError:
+            return False
+    host = match["host"].lower()
+    return any(host == p or (p.startswith("*") and host.endswith(p[1:])) for p in patterns)
 
 
 def resolve_theme(value: object, fallback: Theme) -> Theme:
@@ -326,6 +358,16 @@ def create_dash_app(ctx: AppContext, config: DashboardConfig) -> Dash:
         suppress_callback_exceptions=True,
     )
     app.index_string = index_string(fallback)
+
+    allowed_hosts = list(ctx.settings.allowed_hosts)
+
+    def check_host() -> Response | None:
+        # Every route (pages, callbacks, assets) is guarded, like TrustedHostMiddleware on the API.
+        if host_allowed(request.headers.get("Host"), allowed_hosts):
+            return None
+        return Response("Invalid host header", status=400, mimetype="text/plain")
+
+    app.server.before_request(check_host)
 
     # In stream mode only pages with a live widget (kpis, live_feed) re-render on ticks; the
     # other pages refresh on navigation, filter or theme change.
