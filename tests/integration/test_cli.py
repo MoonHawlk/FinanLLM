@@ -247,22 +247,63 @@ def test_api_warning_names_post_routes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _patch_dash_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Record both servers: the Dash dev server (--debug) and waitress (production)."""
+    import waitress
     from dash import Dash
 
     calls: list[dict[str, object]] = []
-    monkeypatch.setattr(Dash, "run", lambda self, **k: calls.append(k))
+    monkeypatch.setattr(Dash, "run", lambda self, **k: calls.append({"server": "dash", **k}))
+    monkeypatch.setattr(
+        waitress, "serve", lambda wsgi, **k: calls.append({"server": "waitress", "app": wsgi, **k})
+    )
     monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
     return calls
 
 
-def test_dashboard_passes_host_port_debug_and_defaults_to_loopback(
+def test_dashboard_serves_with_waitress_and_defaults_to_loopback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from flask import Flask
+
     calls = _patch_dash_run(monkeypatch)
-    assert runner.invoke(app, ["dashboard"]).exit_code == 0
-    assert runner.invoke(app, ["dashboard", "--port", "8123", "--debug"]).exit_code == 0
-    assert calls[0] == {"host": "127.0.0.1", "port": 8050, "debug": False}
-    assert calls[1] == {"host": "127.0.0.1", "port": 8123, "debug": True}
+    result = runner.invoke(app, ["dashboard"])
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["server"] == "waitress"
+    assert isinstance(call["app"], Flask)
+    assert (call["host"], call["port"]) == ("127.0.0.1", 8050)
+    assert "Dash running on http://127.0.0.1:8050/" in result.output
+
+
+def test_dashboard_debug_uses_the_dash_dev_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--port", "8123", "--debug"])
+    assert result.exit_code == 0, result.output
+    assert calls == [{"server": "dash", "host": "127.0.0.1", "port": 8123, "debug": True}]
+
+
+def test_dashboard_without_waitress_prints_ui_install_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    calls = _patch_dash_run(monkeypatch)
+    monkeypatch.setitem(sys.modules, "waitress", None)
+    result = runner.invoke(app, ["dashboard"])
+    assert result.exit_code == 1, result.output
+    assert 'pip install "finanllm[ui]"' in result.output
+    assert calls == []
+
+
+def test_ui_extra_ships_waitress_and_anthropic_floor() -> None:
+    import tomllib
+
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "optional-dependencies"
+    ]
+    assert any(req.startswith("waitress") for req in extras["ui"])
+    assert extras["anthropic"] == ["anthropic>=2.25"]
 
 
 def test_dashboard_wildcard_host_warns_about_missing_auth(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,6 +334,7 @@ def test_dashboard_debug_on_loopback_host_is_allowed(
     calls = _patch_dash_run(monkeypatch)
     result = runner.invoke(app, ["dashboard", "--host", host, "--debug"])
     assert result.exit_code == 0, result.output
+    assert calls[0]["server"] == "dash"
     assert calls[0]["debug"] is True
 
 
@@ -318,3 +360,67 @@ def test_mcp_runs_stdio_with_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     assert runner.invoke(app, ["mcp"]).exit_code == 0
     assert len(seen) == 1
     assert seen[0].csv_path == SAMPLE_CSV
+
+
+def test_report_checks_pdf_extra_before_loading_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from finanllm import bootstrap
+
+    loaded: list[object] = []
+    monkeypatch.setattr(bootstrap, "build_context", lambda *a, **k: loaded.append(a))
+    monkeypatch.setitem(sys.modules, "fpdf", None)
+    result = runner.invoke(app, ["report"])
+    assert result.exit_code == 1, result.output
+    assert 'pip install "finanllm[pdf]"' in result.output
+    assert loaded == []
+
+
+def test_ingest_prints_skipped_rows_when_the_report_has_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from finanllm import bootstrap
+
+    report = SimpleNamespace(read=4, added=3, classified=0, skipped=1)
+    monkeypatch.setattr(bootstrap, "load_initial_data", lambda ctx: report)
+    result = runner.invoke(app, ["ingest"])
+    assert result.exit_code == 0, result.output
+    assert "read=4 added=3 classified=0 skipped=1" in result.output
+
+
+def test_ingest_omits_skipped_when_zero_or_absent(tmp_path: Path) -> None:
+    csv_file = tmp_path / "tx.csv"
+    csv_file.write_text(FIXTURE_CSV, encoding="utf-8")
+    result = runner.invoke(app, ["ingest", "--source", "csv", "--path", str(csv_file)])
+    assert result.exit_code == 0, result.output
+    assert "skipped" not in result.output
+
+
+def test_dashboard_ipv6_bind_is_shown_as_a_valid_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", "::"])
+    assert result.exit_code == 0, result.output
+    assert "http://[::]:8050/" in result.output
+    assert calls[0]["host"] == "::"
+
+
+@pytest.mark.parametrize("host", ["192.168.1.10", "example.com"])
+def test_any_non_loopback_bind_warns(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setenv("FINANLLM_CSV_PATH", str(SAMPLE_CSV))
+    result = runner.invoke(app, ["api", "--host", host])
+    assert result.exit_code == 0, result.output
+    assert f"WARNING: binding to {host} exposes this server on the network" in result.output
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+def test_loopback_bind_does_not_warn(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_dash_run(monkeypatch)
+    result = runner.invoke(app, ["dashboard", "--host", host])
+    assert result.exit_code == 0, result.output
+    assert "WARNING" not in result.output
+    assert calls[0]["host"] == host

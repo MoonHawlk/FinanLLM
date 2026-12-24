@@ -173,6 +173,13 @@ cython_debug/
 # agent workspace
 .superpowers/
 
+# private bank statements and local env variants (the sample OFX fixture stays tracked)
+extratos/
+*.ofx
+!tests/fixtures/*.ofx
+.env.*
+!.env.example
+
 # generated
 .cache/
 reports/*.md

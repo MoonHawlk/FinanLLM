@@ -11,7 +11,9 @@
 #   FINANLLM_LLM_PROVIDER=ollama
 #   FINANLLM_OLLAMA_HOST=http://ollama:11434
 #   FINANLLM_LLM_MODEL=llama3.1
-# Remote providers stay off unless FINANLLM_ALLOW_REMOTE_LLM=true is set explicitly.
+# Remote LLM providers are unavailable in Docker by design: the images do not include the
+# anthropic extra, and compose does not forward FINANLLM_ALLOW_REMOTE_LLM or
+# FINANLLM_ANTHROPIC_API_KEY to the containers.
 
 services:
   api:
@@ -38,7 +40,7 @@ services:
       FINANLLM_LLM_MODEL: ${FINANLLM_LLM_MODEL:-}
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.25  # pinned; bump deliberately
     profiles: ["llm"]
     volumes:
       - ollama-models:/root/.ollama

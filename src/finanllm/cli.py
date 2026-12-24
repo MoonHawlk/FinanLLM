@@ -35,7 +35,6 @@ app = typer.Typer(
 )
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})
 
 
 class Provider(StrEnum):
@@ -95,7 +94,8 @@ def _is_loopback(host: str) -> bool:
 
 
 def _warn_if_exposed(host: str, advice: str) -> None:
-    if host in _WILDCARD_HOSTS:
+    # Any non-loopback bind (wildcard, LAN IP or hostname) may be reachable from the network.
+    if not _is_loopback(host):
         typer.echo(
             f"WARNING: binding to {host} exposes this server on the network; {advice}.", err=True
         )
@@ -146,7 +146,13 @@ def _write(target: Path, write: Callable[[Path], object]) -> None:
 
 
 def _echo_ingest(report: IngestReport) -> None:
-    typer.echo(f"read={report.read} added={report.added} classified={report.classified}")
+    line = f"read={report.read} added={report.added} classified={report.classified}"
+    # `skipped` (rows a source had to drop, e.g. an OFX entry with no description) is read
+    # defensively: older IngestReport versions do not carry it. Shown only when non-zero.
+    skipped = getattr(report, "skipped", 0)
+    if skipped:
+        line += f" skipped={skipped}"
+    typer.echo(line)
 
 
 @app.command()
@@ -251,10 +257,14 @@ def dashboard(
         str | None, typer.Option(help="Bind address (default: FINANLLM_API_HOST).")
     ] = None,
     port: Annotated[int, typer.Option(help="Port.")] = 8050,
-    debug: Annotated[bool, typer.Option("--debug", help="Dash debug mode (dev only).")] = False,
+    debug: Annotated[
+        bool, typer.Option("--debug", help="Dash dev server in debug mode (dev only).")
+    ] = False,
 ) -> None:
-    """Serve the multi-page Dash dashboard."""
+    """Serve the multi-page Dash dashboard (waitress; the Dash dev server with --debug)."""
     _require("ui", "Dashboard", "dash", "plotly")
+    if not debug:
+        _require("ui", "Dashboard", "waitress")
     from finanllm.bootstrap import start_stream
     from finanllm.ui.app import create_dash_app
     from finanllm.ui.config import load_dashboard_config
@@ -273,7 +283,14 @@ def dashboard(
     start_stream(ctx)
     dash_app = create_dash_app(ctx, load_dashboard_config(settings.dashboard_config))
     try:
-        dash_app.run(host=bind, port=port, debug=debug)
+        if debug:
+            dash_app.run(host=bind, port=port, debug=True)
+        else:
+            import waitress  # production WSGI server; the Dash dev server is for --debug only
+
+            shown = f"[{bind}]" if ":" in bind else bind  # IPv6 literal in a URL
+            typer.echo(f"Dash running on http://{shown}:{port}/ (waitress)")
+            waitress.serve(dash_app.server, host=bind, port=port)
     finally:
         ctx.stop_event.set()
 
@@ -358,6 +375,8 @@ def report(
     ] = None,
 ) -> None:
     """Write the executive PDF report (requires the `pdf` extra)."""
+    # Fail fast: without fpdf2, do not ingest (or classify through an LLM) only to fail later.
+    _require("pdf", "PDF reports", "fpdf")
     from finanllm.reports import build_report_pdf
 
     if month_from and month_to and month_from > month_to:

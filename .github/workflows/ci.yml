@@ -2,6 +2,9 @@ name: CI
 on:
   push:
   pull_request:
+# Least privilege: the jobs only read the repository.
+permissions:
+  contents: read
 jobs:
   check:
     strategy:
@@ -13,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv sync --all-extras
+      - run: uv sync --all-extras --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
@@ -21,12 +24,13 @@ jobs:
       - run: uv run pytest
   core-only:
     # The lean install (no extras, no dev group) must run the offline CLI paths.
+    # `uv run --no-dev --frozen` keeps uv from re-syncing the dev group before each command.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv sync --no-dev --frozen
-      - run: uv run finanllm --help
-      - run: uv run finanllm classify "Pix - Recebido"
-      - run: uv run finanllm eval --provider fake --out "$RUNNER_TEMP/eval"
+      - run: uv sync --no-dev --locked
+      - run: uv run --no-dev --frozen finanllm --help
+      - run: uv run --no-dev --frozen finanllm classify "Pix - Recebido"
+      - run: uv run --no-dev --frozen finanllm eval --provider fake --out "$RUNNER_TEMP/eval"

@@ -14,12 +14,12 @@ dependencies = [
 [project.optional-dependencies]
 ofx = ["ofxparse>=0.21"]
 api = ["fastapi>=0.111", "uvicorn>=0.30"]
-ui = ["dash>=2.17", "plotly>=5.22"]
+ui = ["dash>=2.17", "plotly>=5.22", "waitress>=3.0"]
 mcp = ["mcp>=2.4"]
 pdf = ["fpdf2>=2.7"]
 databricks = ["databricks-sql-connector>=3.0"]
 kafka = ["confluent-kafka>=2.4"]
-anthropic = ["anthropic>=0.40"]
+anthropic = ["anthropic>=2.25"]
 all = ["finanllm[ofx,api,ui,mcp,pdf,databricks,kafka,anthropic]"]
 
 [project.scripts]
@@ -71,7 +71,7 @@ module = [
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["ofxparse", "plotly", "plotly.*", "fpdf", "fpdf.*"]
+module = ["ofxparse", "plotly", "plotly.*", "fpdf", "fpdf.*", "waitress"]
 ignore_missing_imports = true
 
 # Dash components are untyped; the UI layer is checked loosely at that boundary.
