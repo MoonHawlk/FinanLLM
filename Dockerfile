@@ -7,6 +7,8 @@
 #
 # Each runtime stage copies only the virtualenv, the sample data and dashboard.toml:
 # no uv, no compiler, no source tree, no tests, no docs (the manual travels inside the wheel).
+# The virtualenv stays root-owned: the runtime user can read it but not patch the installed
+# code; only /app/.cache (the prediction cache) is writable.
 
 ARG PYTHON_VERSION=3.12
 
@@ -57,20 +59,23 @@ ENTRYPOINT ["finanllm"]
 
 # ----------------------------------------------------------------------- api
 FROM runtime AS api
-COPY --from=build-api --chown=app:app /app/.venv /app/.venv
+COPY --from=build-api /app/.venv /app/.venv
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
 CMD ["api", "--host", "0.0.0.0", "--port", "8000"]
 
 # ----------------------------------------------------------------- dashboard
 FROM runtime AS dashboard
-COPY --from=build-dashboard --chown=app:app /app/.venv /app/.venv
+COPY --from=build-dashboard /app/.venv /app/.venv
 EXPOSE 8050
+# `finanllm dashboard` serves with waitress (production WSGI server), never the Dash dev server.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8050/', timeout=3)"]
 CMD ["dashboard", "--host", "0.0.0.0", "--port", "8050"]
 
 # ----------------------------------------------------------------------- mcp
 # stdio transport: run with `docker run -i --rm finanllm-mcp` from the MCP client.
 FROM runtime AS mcp
-COPY --from=build-mcp --chown=app:app /app/.venv /app/.venv
+COPY --from=build-mcp /app/.venv /app/.venv
 CMD ["mcp"]
